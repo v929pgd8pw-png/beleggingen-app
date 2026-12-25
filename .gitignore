@@ -1,0 +1,6 @@
+*.csv
+!tests/fixtures/*.csv
+node_modules/
+backups/
+dist/
+__pycache__/

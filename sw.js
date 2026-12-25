@@ -1,0 +1,33 @@
+/* Bewaart alleen de bestanden van de app, nooit gegevens van de gebruiker. */
+importScripts('src/app/version.js')
+const PREFIX = 'beleggingen-'
+const CACHE = PREFIX + self.APP_VERSION
+const FILES = [
+  './', 'styles.css', 'manifest.webmanifest',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
+  'src/app/version.js', 'src/app/main.js', 'src/app/dom.js', 'src/app/ui.js', 'src/app/chart.js', 'src/app/format.js',
+  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js',
+  'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
+  'src/app/screens/projection.js', 'src/app/screens/more.js',
+  'src/storage/db.js', 'src/storage/validate.js', 'src/storage/backup.js',
+  'src/import/csv.js', 'src/import/degiro.js',
+  'src/engine/allocation.js', 'src/engine/benchmark.js', 'src/engine/positions.js', 'src/engine/returns.js', 'src/engine/snapshot.js',
+]
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))))
+})
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()))
+})
+// pas overnemen als de gebruiker daarom vraagt
+self.addEventListener('message', event => { if (event.data === 'skip') self.skipWaiting() })
+self.addEventListener('fetch', event => {
+  const { request } = event
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return
+  event.respondWith(caches.open(CACHE).then(async cache =>
+    // './' en niet 'index.html': de hosting leidt dat om, en een omgeleid antwoord mag niet voor navigatie
+    await cache.match(request.mode === 'navigate' ? './' : request, { ignoreSearch: true }) ?? fetch(request)))
+})

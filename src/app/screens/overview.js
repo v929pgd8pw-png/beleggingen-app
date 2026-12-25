@@ -1,0 +1,92 @@
+/** Overzicht en Historie. Onbekend is altijd "nog niet bekend" met een actie, nooit 0 of NaN. */
+import { h, button, card } from '../dom.js'
+import { date, pct, num } from '../format.js'
+import { overview } from '../model.js'
+import { lineChart } from '../chart.js'
+import { dayNumber } from '../../engine/positions.js'
+
+const UNKNOWN = 'nog niet bekend'
+
+/** Waarom er geen cijfer is en wat je eraan doet. */
+function fix(app, o) {
+  if (o.blocked) return card('Cijfers ontbreken',
+    h('p', null, 'Je bestand heeft regels die de app niet betrouwbaar kan verwerken. Daarom tonen we geen waarde of rendement.'),
+    button('Bestand opnieuw inlezen', () => app.go('import')))
+  if (o.current) return null
+  return card(null,
+    h('p', null, o.asOf && !o.stale ? `De laatst bekende waarde is van ${date(o.asOf)}.` : 'Vul de waarde van vandaag in, dan rekent de app je rendement uit.'),
+    button('Vul de waarde van vandaag in', () => app.go('update'), 'primary'))
+}
+
+const stat = (label, value, note) => h('div', { class: 'stat' }, h('dt', null, label), h('dd', null, value), note && h('p', { class: 'hint' }, note))
+
+export function overviewScreen(app) {
+  const o = overview(app.data, app.today())
+  const money = x => x == null ? UNKNOWN : app.money(x)
+  const r = o.returns
+  return [
+    h('h1', null, 'Overzicht'),
+    app.ui.persistNote && h('p', { class: 'msg' }, app.ui.persistNote),
+    h('section', { class: 'card hero' },
+      h('p', { class: 'label' }, r.kind === 'periode' ? 'Rendement sinds je eerste storting' : 'Rendement per jaar'),
+      h('p', { class: 'big' }, r.value == null ? UNKNOWN : pct(r.value)),
+      h('p', { class: 'hint' }, r.kind === 'periode'
+        ? 'Je belegt nog geen jaar. Daarom zie je het rendement over deze periode, niet per jaar.'
+        : 'De rente die een spaarrekening had moeten geven om met dezelfde stortingen op hetzelfde uit te komen.'),
+      h('p', null, o.value == null || o.stale ? `Waarde: ${UNKNOWN}` : `Waarde ${app.money(o.value)} op ${date(o.asOf)}`)),
+    fix(app, o),
+    h('dl', { class: 'stats' },
+      stat('Winst of verlies', money(o.result), 'Na alle kosten, met dividend'),
+      stat('Zelf ingelegd', money(o.deposits), 'Aankopen min wat je terugkreeg'),
+      stat('Dividend ontvangen', money(o.dividend), 'Na dividendbelasting'),
+      stat('Kosten betaald', money(o.costs))),
+    card('Wat je hebt',
+      o.positions.length ? h('ul', { class: 'positions' }, o.positions.map(p => h('li', null,
+        h('div', null, h('strong', null, p.name || p.key), h('p', { class: 'hint' },
+          p.blocked ? 'Aantal onzeker door een melding in je bestand' : `${num(p.quantity)} stuks` + (p.price_date ? ` · koers ${app.money(p.last_price)} op ${date(p.price_date)}` : ''))),
+        h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share))))))
+        : h('p', null, 'Je hebt nu niets in bezit.'),
+      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Nieuw bestand inlezen', () => app.go('import')))),
+  ]
+}
+
+export function historyScreen(app) {
+  const o = overview(app.data, app.today())
+  const rows = o.chart
+  const perMonth = [...new Map(rows.map(r => [r[0].slice(0, 7), r])).values()].reverse()
+  const hidden = app.state.meta.hide
+  const chart = lineChart({
+    label: 'Grafiek van de waarde en je inleg in de tijd. De cijfers staan in de tabel hieronder.',
+    yText: hidden ? null : v => '€ ' + num(Math.round(v)),
+    xText: d => date(new Date(d * 864e5).toISOString().slice(0, 10)),
+    series: [
+      { klasse: 'deposit', points: rows.map(r => [dayNumber(r[0]), r[3], false]) },
+      { klasse: 'value', points: rows.map(r => [dayNumber(r[0]), r[1], !r[4]]) },
+    ],
+  })
+  const estimated = rows.some(r => r[1] != null && !r[4])
+  return [
+    h('h1', null, 'Historie'),
+    fix(app, o),
+    card('Waarde en inleg',
+      chart ?? h('p', null, 'Er zijn nog te weinig gegevens voor een grafiek.'),
+      h('p', { class: 'legend' }, h('span', { class: 'key value' }), 'Waarde ', h('span', { class: 'key deposit' }), 'Inleg'),
+      estimated && h('p', { class: 'hint' }, 'Gestippeld = schatting met oudere koersen.'),
+      h('details', null, h('summary', null, 'Als tabel'),
+        h('table', null,
+          h('thead', null, h('tr', null, ['Datum', 'Waarde', 'Inleg'].map(t => h('th', { scope: 'col' }, t)))),
+          h('tbody', null, perMonth.map(r => h('tr', null,
+            h('th', { scope: 'row' }, date(r[0])),
+            h('td', null, r[1] == null ? 'onbekend' : app.money(r[1]) + (r[4] ? '' : ' (schatting)')),
+            h('td', null, app.money(r[3])))))))),
+    card('Rendement per jaar',
+      o.years.length ? h('ul', { class: 'facts' }, o.years.map(y => h('li', null,
+        `${y.year}${y.partial ? ' (deel van het jaar)' : ''}: ${y.value == null ? UNKNOWN : pct(y.value)}`)))
+        : h('p', null, UNKNOWN),
+      h('p', { class: 'hint' }, 'Voor een jaar is de waarde rond 31 december nodig.'),
+      button('Waarde van een oud jaar invullen', () => app.go('update'))),
+    card('Dividend per jaar',
+      o.dividendYears.length ? h('ul', { class: 'facts' }, o.dividendYears.map(([y, v]) => h('li', null, `${y}: ${app.money(v)}`)))
+        : h('p', null, 'Nog geen dividend ontvangen.')),
+  ]
+}

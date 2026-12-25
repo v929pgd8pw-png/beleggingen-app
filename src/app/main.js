@@ -1,0 +1,151 @@
+/** Opstarten, navigatie en de ene plek waar toestand wordt gewijzigd. */
+import { h, icon, button } from './dom.js'
+import { money, localDate } from './format.js'
+import { needsBackupReminder, emptyState } from './model.js'
+import { demoState } from './demo.js'
+import { createStore, idbBackend, memoryBackend } from '../storage/db.js'
+import { welcome, importScreen } from './screens/start.js'
+import { overviewScreen, historyScreen } from './screens/overview.js'
+import { updateScreen } from './screens/update.js'
+import { groupsScreen } from './screens/groups.js'
+import { projectionScreen } from './screens/projection.js'
+import { moreScreen, restoreScreen } from './screens/more.js'
+
+const TABS = [
+  ['overview', 'Overzicht', 'home', overviewScreen], ['history', 'Historie', 'history', historyScreen],
+  ['groups', 'Mijn verdeling', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
+  ['more', 'Meer', 'more', moreScreen],
+]
+const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen }
+
+const real = createStore(idbBackend())
+let store = real, queue = Promise.resolve()
+const channel = 'BroadcastChannel' in self ? new BroadcastChannel('beleggingen') : null
+
+export const app = {
+  version: self.APP_VERSION,
+  state: emptyState(),
+  demo: false,
+  ui: { route: 'overview', drafts: {}, messages: {} },
+  get data() { return this.state.data },
+  today: () => localDate(),
+  money(x) { return money(x, this.state.meta.hide) },
+
+  go(route) {
+    if (route !== this.ui.route) history.pushState({ route }, '')
+    this.ui.route = route
+    this.ui.messages = {}
+    render()
+    window.scrollTo(0, 0)
+  },
+  announce(text) { document.getElementById('announce').textContent = text },
+  /** Melding bij een onderdeel; blijft staan tot de volgende navigatie. */
+  say(key, text, bad = false) { this.ui.messages[key] = { text, bad }; this.announce(text); render() },
+
+  /** Bewaar nieuwe gegevens (atomair, met revisiecontrole). Geeft false als het niet lukte. */
+  save(data, meta = {}) {
+    return write(s => ({ ...s, data, meta: { ...s.meta, changedAt: new Date().toISOString(), ...meta } }))
+  },
+  saveMeta(meta) { return write(s => ({ ...s, meta: { ...s.meta, ...meta } })) },
+
+  /** Half ingevulde schermen mogen niet meegaan van of naar het voorbeeld. */
+  resetUi() {
+    this.ui.drafts = {}
+    this.ui.editor = this.ui.projection = this.ui.pending = this.ui.restore = this.ui.backupFile = null
+  },
+  async startDemo() {
+    const state = demoState()
+    store = createStore(memoryBackend(state))
+    Object.assign(this, { demo: true, state })
+    this.resetUi()
+    this.go('overview')
+  },
+  async leaveDemo(route = 'overview') {
+    store = real
+    this.demo = false
+    this.resetUi()
+    this.state = await load()
+    this.go(route)
+  },
+  async wipe() {
+    await real.wipe()
+    channel?.postMessage('changed')
+    for (const key of await (self.caches?.keys() ?? [])) await caches.delete(key)
+    for (const reg of await (navigator.serviceWorker?.getRegistrations() ?? [])) await reg.unregister()
+    location.reload()
+  },
+}
+
+function write(change) {
+  const job = queue.then(async () => {
+    try {
+      app.state = await store.save(change(app.state))
+      if (!app.demo) channel?.postMessage('changed')
+      app.ui.problem = ''
+      render()
+      return true
+    } catch (e) {
+      if (e.code === 'conflict') app.state = await load()
+      app.ui.problem = e.name === 'StorageError' ? e.message : 'Bewaren is niet gelukt.'
+      app.announce(app.ui.problem)
+      render()
+      return false
+    }
+  })
+  queue = job
+  return job
+}
+
+async function load() {
+  try { return await store.load() }
+  catch (e) {
+    app.ui.problem = e.name === 'StorageError' ? e.message : 'Je gegevens konden niet worden gelezen.'
+    return emptyState()
+  }
+}
+
+const banner = (kind, text, ...actions) => h('div', { class: `banner ${kind}` }, h('p', null, text), h('div', { class: 'row' }, actions))
+
+function banners() {
+  return [
+    app.demo && banner('demo', 'Voorbeeld met verzonnen gegevens. Er wordt niets bewaard.', button('Stop voorbeeld', () => app.leaveDemo())),
+    app.ui.problem && banner('bad', app.ui.problem),
+    app.ui.update && banner('info', 'Nieuwe versie beschikbaar.', button('Nu bijwerken', () => { app.ui.reload = true; app.ui.update.postMessage('skip') })),
+    !app.demo && app.ui.route !== 'more' && needsBackupReminder(app.state) && banner('info', 'Maak een back-up, dan raak je niets kwijt.',
+      button('Back-up maken', () => app.go('more')), button('Later', () => app.saveMeta({ dismissedAt: new Date().toISOString() }), 'link')),
+  ]
+}
+
+export function render() {
+  const route = app.ui.route, hasData = !!app.data.import
+  const tab = TABS.find(t => t[0] === route)
+  const screen = PAGES[route] ?? (hasData ? (tab ?? TABS[0])[3] : welcome)
+  const root = document.getElementById('app')
+  const focused = document.activeElement?.id
+  root.className = hasData ? 'with-nav' : ''
+  root.replaceChildren(
+    hasData ? h('nav', { 'aria-label': 'Hoofdmenu' }, TABS.map(([key, label, pic]) =>
+      h('button', { type: 'button', 'aria-current': key === route ? 'page' : null, onclick: () => app.go(key) }, icon(pic), h('span', null, label)))) : '',
+    h('main', null, banners(), screen(app)),
+    h('footer', null, `Versie ${app.version}`),
+  )
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true })
+}
+
+async function registerWorker() {
+  if (!('serviceWorker' in navigator)) return
+  const reg = await navigator.serviceWorker.register('sw.js')
+  const offer = () => { if (reg.waiting && navigator.serviceWorker.controller) { app.ui.update = reg.waiting; render() } }
+  reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer))
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (app.ui.reload) location.reload() })
+  offer()
+}
+
+addEventListener('popstate', e => { app.ui.route = e.state?.route ?? 'overview'; app.ui.messages = {}; render() })
+channel?.addEventListener('message', async () => { if (!app.demo) { app.state = await load(); render() } })
+// een bestand naast het vak laten vallen mag de pagina niet vervangen
+for (const type of ['dragover', 'drop']) addEventListener(type, e => e.preventDefault())
+
+app.state = await load()
+render()
+registerWorker().catch(() => {})

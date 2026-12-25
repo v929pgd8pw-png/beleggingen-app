@@ -6,7 +6,7 @@ const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'src/app/version.js', 'src/app/main.js', 'src/app/dom.js', 'src/app/ui.js', 'src/app/chart.js', 'src/app/format.js',
-  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js',
+  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js',
   'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
   'src/app/screens/projection.js', 'src/app/screens/more.js',
   'src/storage/db.js', 'src/storage/validate.js', 'src/storage/backup.js',

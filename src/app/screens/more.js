@@ -116,6 +116,7 @@ export function moreScreen(app) {
     restoreCard(app),
     card('Privacy',
       h('p', null, 'Alles wordt op dit apparaat uitgerekend en bewaard. De app stuurt niets weg en laadt alleen zijn eigen bestanden.'),
+      h('p', null, 'Uitzondering: tik je op "Zoek op bij Yahoo", dan opent de website van Yahoo. Die ziet welk fonds je opzoekt en je IP-adres, niet je aantallen of bedragen.'),
       h('p', null, 'Wie dit apparaat kan ontgrendelen, kan je gegevens zien. De hostingpartij ziet dat de pagina bezocht wordt, niet wat erin staat.'),
       !app.demo && app.ui.persisted !== null && h('p', null, app.ui.persisted
         ? 'Je browser bewaart de gegevens blijvend.'

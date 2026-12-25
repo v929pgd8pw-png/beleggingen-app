@@ -2,6 +2,7 @@
 import { h, button, card } from '../dom.js'
 import { parseAmount, validIsin, pct, num, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
+import { quoteLink, quoteHelp } from '../quotes.js'
 import { purchase, splitEvenly, fundNames, heldPositions, latestPrice, outdatedPrices, putPrice } from '../model.js'
 import { validateGroups } from '../../engine/allocation.js'
 
@@ -245,11 +246,12 @@ export function groupsScreen(app) {
       message(app, 'buy')),
     needPrice.length > 0 && card('Koersen ontbreken of zijn oud',
       h('p', null, 'Vul de koers van vandaag in, dan klopt de berekening.'),
+      quoteHelp(app),
       needPrice.map(isin => {
         const last = latestPrice(app.data, isin, today)
         return form(() => savePrice(app, isin),
           field(app, 'quick.' + isin, `Koers ${names.get(isin) || isin} in euro`, { decimal: true, hint: last ? `Laatst bekend: ${app.money(last.price)} op ${date(last.date)}` : 'Nog geen koers bekend.' }),
-          submit('Bewaar koers'))
+          h('div', { class: 'row' }, submit('Bewaar koers'), quoteLink(app, isin, names.get(isin) || isin)))
       }),
       message(app, 'quick')),
     blocked ? card(null, h('p', { class: 'msg bad' }, 'Je bestand heeft meldingen waardoor de aantallen niet zeker zijn. Daarom rekenen we geen aankoop uit.'))

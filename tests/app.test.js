@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { parseAmount, validIsin, isinCheckDigit, isDate } from '../src/app/format.js'
 import { demoCsv, demoState, DEMO_FUNDS } from '../src/app/demo.js'
 import * as model from '../src/app/model.js'
+import { quoteUrl } from '../src/app/quotes.js'
 import { pathOf, simulate } from '../src/app/projection.js'
 import { importAccount } from '../src/import/degiro.js'
 import { createStore, memoryBackend, migrate } from '../src/storage/db.js'
@@ -144,4 +145,9 @@ test('oude koersen: geen aankoop op basis van een koers ouder dan een maand', ()
   // zonder nieuwe waarde is een oude exacte waarde gemarkeerd als verouderd zodra er latere geldstromen zijn
   const later = { ...old, import: { ...old.import, activities: [...activities, { ...activities[0], type: 'FEE', date: '2025-01-02', isin: '', quantity: 0, price: 0, valueInBaseCurrency: 1 }] } }
   assert.equal(model.overview(later, TODAY).stale, true)
+})
+
+test('opzoeklink bevat alleen een geldige ISIN', () => {
+  assert.equal(quoteUrl('US0378331005'), 'https://finance.yahoo.com/lookup/?s=US0378331005')
+  for (const bad of ['', 'US0378331006', 'javascript:alert(1)', 'US0378331005&x=1']) assert.equal(quoteUrl(bad), null)
 })

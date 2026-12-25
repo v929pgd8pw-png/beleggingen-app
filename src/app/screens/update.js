@@ -2,6 +2,7 @@
 import { h, button, card } from '../dom.js'
 import { parseAmount, isDate, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
+import { quoteLink, quoteHelp } from '../quotes.js'
 import { putTotal, removeTotal, putPrice, heldPositions, latestPrice } from '../model.js'
 
 function checkDate(app, value) {
@@ -57,13 +58,14 @@ export function updateScreen(app) {
       message(app, 'total')),
     card('Koers per fonds',
       h('p', null, 'Nodig om te zien wat elk fonds waard is en wat je als volgende koopt. Vul je alle koersen in, dan rekent de app het totaal zelf uit.'),
+      positions.length > 0 && quoteHelp(app),
       positions.length ? form(() => savePrices(app, positions),
         field(app, 'price.date', 'Datum', { type: 'date', fallback: today, max: today }),
         positions.map(p => {
           const last = latestPrice(app.data, p.isin, today)
-          return field(app, 'price.' + p.isin, `Koers ${p.name || p.isin} in euro`, {
+          return [field(app, 'price.' + p.isin, `Koers ${p.name || p.isin} in euro`, {
             decimal: true, hint: last ? `Laatst bekend: ${app.money(last.price)} op ${date(last.date)}` : 'Nog geen koers bekend.',
-          })
+          }), quoteLink(app, p.isin, p.name || p.isin)]
         }),
         submit('Koersen bewaren'))
         : h('p', null, 'Je hebt nu niets in bezit.'),

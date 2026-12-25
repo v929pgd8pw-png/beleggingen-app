@@ -36,6 +36,7 @@ button, input, select, summary { font: inherit; min-height: 44px; }
 button { padding: .5rem 1rem; border-radius: 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; max-width: 100%; }
 button.primary, .steps button[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.danger { border-color: var(--bad); color: var(--bad); background: transparent; }
+a.lookup { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); }
 button.link { border-color: transparent; text-decoration: underline; }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 3px solid var(--second); outline-offset: 2px; }

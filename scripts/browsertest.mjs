@@ -171,6 +171,7 @@ try {
   await click('Mijn verdeling')
   await click('Verdeling aanpassen') // half ingevuld laten staan: mag niet meegaan naar eigen gegevens
   await see('Maak je groepen')
+  assert.equal(await js(`document.querySelectorAll('a.lookup').length`), 0, 'geen opzoeklink bij verzonnen fondsen')
   await click('Stop voorbeeld')
   await see('Kies je DEGIRO-bestand')
   step('voorbeeld laat niets achter')
@@ -220,6 +221,11 @@ try {
   step('totale waarde geeft rendement; herinnering en oude waarde te verwijderen')
 
   await click('Waarden bijwerken')
+  const links = await js(`[...document.querySelectorAll('a.lookup')].map(a => [a.href, a.target, a.rel].join(' '))`)
+  assert.deepEqual([...links].sort(), DEMO_FUNDS.map(f => `https://finance.yahoo.com/lookup/?s=${f.isin} _blank noopener noreferrer`).sort())
+  await js(`document.querySelector('a.lookup').closest('.card').querySelector('details').open = true`)
+  await js(`document.querySelector('a.lookup').closest('.card').scrollIntoView()`)
+  await widths('koersen-opzoeken')
   for (const [i, f] of DEMO_FUNDS.entries()) await type(`Koers ${f.name}`, ['92,10', '31,5', '50.25'][i])
   await click('Koersen bewaren')
   await see('3 koersen bewaard')

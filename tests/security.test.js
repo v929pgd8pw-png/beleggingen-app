@@ -48,7 +48,8 @@ test('geen HTML uit tekst, geen eval, geen logregels, geen andere sites', () => 
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|DOMParser|createContextualFragment/.test(code), f)
     assert.ok(!/console\./.test(code), `${f}: console`)
     assert.ok(!/setAttribute\(\s*'style'|style:\s*(`|'(?!currency'|percent'))/.test(code), `${f}: style-attribuut`)
-    assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(code), `${f}: externe url`)
+    if (f === 'src/app/quotes.js') assert.deepEqual(code.match(/https?:\/\/[^'\s]+/g), ['https://finance.yahoo.com/lookup/?s='])
+    else assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(code), `${f}: externe url`)
     assert.ok(!/XMLHttpRequest|sendBeacon|WebSocket|EventSource/.test(code), f)
     if (f !== 'sw.js') assert.ok(!/\bfetch\s*\(/.test(code), `${f}: fetch`)
   }

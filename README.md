@@ -22,7 +22,7 @@ Nieuw bestand in `src/`? Zet het in de lijst in `sw.js`.
 ## Privacy
 
 De app heeft geen server, accounts, statistieken of externe onderdelen. De browser blokkeert verzoeken naar andere
-sites (Content-Security-Policy). De hostingpartij ziet wel IP-adressen en bezoektijden. Je vertrouwt erop dat de
+sites (Content-Security-Policy). Alleen wie zelf op "Zoek op bij Yahoo" tikt, laat Yahoo zien welk fonds dat is. De hostingpartij ziet wel IP-adressen en bezoektijden. Je vertrouwt erop dat de
 gepubliceerde versie bij deze broncode hoort; dat is te controleren, maar niet onmogelijk te misbruiken.
 Een beveiligingsprobleem gevonden? Meld het zonder eigen bestanden of bedragen mee te sturen.
 
@@ -44,4 +44,5 @@ De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
 - Rendement wordt alleen getoond op exacte waarderingen (elke koers hooguit 7 dagen oud), anders leeg.
 - Kostbasis is gemiddelde kostprijs inclusief aankoopkosten.
 - Bedrijfsgebeurtenissen (split, fusie, ISIN-wijziging) worden niet verwerkt en blokkeren de cijfers.
-- Geen koersdienst: waarden en koersen vul je zelf in.
+- Geen koersdienst: waarden en koersen vul je zelf in. Een knop opent de opzoekpagina van Yahoo Finance; de app haalt
+  zelf niets op. Yahoo staat geautomatiseerd ophalen niet toe, en een tussenserver zou kunnen zien wat iemand opzoekt.

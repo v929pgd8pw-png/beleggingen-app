@@ -5,19 +5,22 @@ zonder te helpen (laat die persoon het voorbeeld gebruiken als je geen bedragen 
 
 ## Bericht om te sturen
 
-> Hoi! Ik heb een app gemaakt waarmee je je DEGIRO-beleggingen in één overzicht ziet: rendement, dividend, kosten
+> Hoi! Ik heb een app gemaakt waarmee je je beleggingen bij DEGIRO en Auréus in één overzicht ziet: rendement, dividend, kosten
 > en wat je volgens je eigen verdeling als volgende koopt. Wil je hem uitproberen?
 >
 > [LINK]
 >
-> - Je gegevens blijven op je eigen telefoon of laptop. Ik kan ze niet zien.
+> - Je bedragen en aantallen blijven op je eigen telefoon of laptop. Ik kan ze niet zien.
+> - Wil je automatisch koersen? Dan maak je een eigen gratis sleutel aan. De koersdiensten zien dan welke fondsen
+>   je opvraagt en je IP-adres, geen bedragen. Zonder sleutel vul je de waarde zelf in.
 > - Telefoon: zet de app eerst op je beginscherm. De app legt uit hoe.
-> - Je hebt het Rekeningoverzicht van DEGIRO nodig, als CSV en vanaf je eerste storting. Ook dat staat in de app.
+> - DEGIRO: het Rekeningoverzicht, als CSV en vanaf je eerste storting. De app legt uit hoe.
+> - Auréus: de rapportage als PDF, zoals je die krijgt.
 > - Eerst rondkijken? Kies "Bekijk voorbeeld".
 > - Maak daarna een back-up (onder Meer). Kwijt wachtwoord betekent kwijt back-up.
 >
 > Loopt er iets mis? Stuur me de foutmelding in je eigen woorden, je type telefoon en het versienummer onderaan.
-> Stuur **geen** DEGIRO-bestand, back-up of schermafbeelding met bedragen. Het is een rekenhulp, geen beleggingsadvies.
+> Stuur **geen** DEGIRO-bestand, Auréus-rapport, back-up of schermafbeelding met bedragen. Het is een rekenhulp, geen beleggingsadvies.
 
 ## Wat we willen weten
 
@@ -28,6 +31,8 @@ zonder te helpen (laat die persoon het voorbeeld gebruiken als je geen bedragen 
 5. Lukte het om een eigen verdeling in te stellen en een volgende aankoop te zien?
 6. Staan de gegevens er na een dag nog, ook zonder internet?
 7. Lukte het om een back-up te bewaren en terug te zetten?
-8. Wat was onduidelijk?
+8. Auréus: klopt de waarde met het rapport? Van welke maand is het rapport?
+9. Lukte het om een sleutel aan te vragen en koersen op te halen?
+10. Wat was onduidelijk?
 
 Pas uitbreiden als niemand gegevens kwijtraakte, de aantallen klopten en vraag 1, 2 en 5 zonder hulp lukten.

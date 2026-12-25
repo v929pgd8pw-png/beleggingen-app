@@ -2,6 +2,7 @@
  * Streefgewichten en de volgende aankoop. Alleen kopen, nooit verkopen. Geld wordt in hele centen gerekend.
  * Groep: {id, naam, streef (%), isins: [], voorkeur: isin of ''}.
  * Positie: {isin, quantity, price (euro per stuk), priceDate}. Een positie met quantity 0 levert alleen een koers.
+ * managed: true = beheerd door een vermogensbeheerder; telt mee maar wordt nooit als aankoop voorgesteld.
  */
 import { dayNumber, MAX_AGE_DAYS } from './positions.js'
 
@@ -41,7 +42,7 @@ export function nextPurchase(positions, groups, { inleg = 0, minOrder = 0, today
   const budget = Math.floor(inleg * 100 + 1e-6), min = Math.ceil(minOrder * 100 - 1e-6)
   const now = dayNumber(today)
   const info = new Map(positions.map(p => [p.isin, {
-    ...p, known: p.price > 0, fresh: p.price > 0 && !!p.priceDate && now - dayNumber(p.priceDate) <= MAX_AGE_DAYS,
+    ...p, known: p.price > 0, fresh: p.price > 0 && !!p.priceDate && (p.managed ? !!p.current : now - dayNumber(p.priceDate) <= MAX_AGE_DAYS),
   }]))
   const included = [...info.values()].filter(p => !exclude.includes(p.isin))
   const held = included.filter(p => p.quantity > 0)
@@ -57,12 +58,13 @@ export function nextPurchase(positions, groups, { inleg = 0, minOrder = 0, today
   const target = total + budget
   const list = groups.map(g => {
     const value = held.filter(p => g.isins.includes(p.isin)).reduce((s, p) => s + valueOf(p), 0)
-    const isin = g.voorkeur || (g.isins.length === 1 ? g.isins[0] : null)
+    const buyable = g.isins.filter(x => !info.get(x)?.managed), managedOnly = g.isins.length > 0 && !buyable.length
+    const isin = buyable.includes(g.voorkeur) ? g.voorkeur : buyable.length === 1 ? buyable[0] : null
     const price = isin ? info.get(isin) : null
     const goal = g.streef / 100 * target
     return {
       id: g.id, naam: g.naam, streef: g.streef, value, goal, gap: Math.max(0, goal - value), isin,
-      needsChoice: !isin && g.isins.length > 1, price: price?.fresh ? price.price * 100 : null,
+      needsChoice: !isin && buyable.length > 1, managedOnly, price: price?.fresh ? price.price * 100 : null,
       buy: 0, units: null, reason: '',
     }
   })
@@ -91,8 +93,9 @@ export function nextPurchase(positions, groups, { inleg = 0, minOrder = 0, today
   const cost = (units, price) => Math.round(units * price)
   for (const g of open) {
     if (g.needsChoice) { g.reason = 'Kies zelf welk fonds uit deze groep je koopt.'; continue }
+    if (g.managedOnly) { g.reason = 'Deze groep heeft alleen fondsen van je vermogensbeheerder. Voeg zelf een fonds toe om te kopen.'; continue }
     if (!g.isin) { g.reason = 'Er is nog geen fonds aan deze groep gekoppeld.'; continue }
-    if (g.price === null) { g.reason = info.get(g.isin)?.known ? 'De koers is ouder dan 7 dagen.' : 'Er is geen koers bekend.'; continue }
+    if (g.price === null) { g.reason = info.get(g.isin)?.known ? `De koers is ouder dan ${MAX_AGE_DAYS} dagen.` : 'Er is geen koers bekend.'; continue }
     let units = Math.floor(g.buy / g.price + 1e-9)
     if (cost(units, g.price) > g.buy) units--
     const amount = cost(units, g.price)

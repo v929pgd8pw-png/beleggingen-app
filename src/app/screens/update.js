@@ -3,20 +3,26 @@ import { h, button, card } from '../dom.js'
 import { parseAmount, isDate, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
 import { quoteLink, quoteHelp } from '../quotes.js'
-import { putTotal, removeTotal, putPrice, heldPositions, latestPrice } from '../model.js'
+import { putTotal, removeTotal, putPrice, heldPositions, latestPrice, degiroSources, aureusSources } from '../model.js'
 
-function checkDate(app, value) {
+const account = app => {
+  const own = degiroSources(app.data), chosen = draft(app, 'total.source')
+  return own.find(s => s.id === chosen) ?? own[0]
+}
+
+function checkDate(app, value, first) {
   if (!isDate(value)) return 'Kies een datum.'
   if (value > app.today()) return 'De datum ligt in de toekomst.'
-  if (value < app.data.import.first) return `Deze datum is vóór je eerste transactie (${date(app.data.import.first)}).`
+  if (value < first) return `Deze datum is vóór je eerste transactie (${date(first)}).`
   return ''
 }
 
 async function saveTotal(app) {
   const day = draft(app, 'total.date', app.today()), amount = parseAmount(draft(app, 'total.value'))
-  const problem = checkDate(app, day) || amount.error
+  const source = account(app)
+  const problem = checkDate(app, day, source.import.first) || amount.error
   if (problem) return app.say('total', problem, true)
-  if (await app.save(putTotal(app.data, day, amount.value))) {
+  if (await app.save(putTotal(app.data, day, amount.value, source.id))) {
     forget(app, 'total.')
     app.say('total', `Waarde op ${date(day)} bewaard.`)
   }
@@ -24,7 +30,8 @@ async function saveTotal(app) {
 
 async function savePrices(app, positions) {
   const day = draft(app, 'price.date', app.today())
-  if (checkDate(app, day)) return app.say('price', checkDate(app, day), true)
+  const first = degiroSources(app.data).map(s => s.import.first).sort()[0]
+  if (checkDate(app, day, first)) return app.say('price', checkDate(app, day, first), true)
   let data = app.data, count = 0
   for (const p of positions) {
     const text = draft(app, 'price.' + p.isin).trim()
@@ -42,15 +49,27 @@ async function savePrices(app, positions) {
 }
 
 export function updateScreen(app) {
-  if (!app.data.import) return [h('p', null, 'Lees eerst een bestand in.'), button('Bestand inlezen', () => app.go('import'), 'primary')]
-  const today = app.today()
+  if (!app.data.sources.length) return [h('p', null, 'Lees eerst een bestand in.'), button('Bestanden inlezen', () => app.go('import'), 'primary')]
+  const own = degiroSources(app.data)
+  if (!own.length) return [
+    h('h1', null, 'Bijwerken'),
+    h('p', null, 'Auréus werk je bij door een nieuwer rapport in te lezen.'),
+    h('div', { class: 'row' }, button('Bestanden inlezen', () => app.go('import'), 'primary'), button('Koersen', () => app.go('quotes'))),
+  ]
+  const today = app.today(), source = account(app)
+  const names = new Map(own.map(s => [s.id, s.name])), several = own.length > 1
   const positions = heldPositions(app.data, today)
   return [
     h('h1', null, 'Bijwerken'),
-    h('p', null, 'Je hoeft maar één van de twee te doen.'),
+    h('p', null, 'Je hoeft maar één van de twee te doen. Of laat de app de koersen ophalen.'),
+    h('div', { class: 'row' }, button('Koersen automatisch ophalen', () => app.go('quotes'))),
+    aureusSources(app.data).length > 0 && h('p', { class: 'hint' }, 'Auréus werk je bij door een nieuwer rapport in te lezen.'),
     card('Totale waarde',
       h('p', null, 'Snelste manier. Neem in DEGIRO de waarde van al je beleggingen samen, zonder het geld op je rekening. Hiermee zie je je rendement.'),
       form(() => saveTotal(app),
+        several && h('div', { class: 'field' }, h('label', { for: 'total-source' }, 'Rekening'),
+          h('select', { id: 'total-source', value: source.id, onchange: e => { app.ui.drafts['total.source'] = e.target.value } },
+            own.map(s => h('option', { value: s.id }, s.name)))),
         field(app, 'total.date', 'Datum', { type: 'date', fallback: today, max: today }),
         field(app, 'total.value', 'Waarde in euro', { decimal: true }),
         h('p', { class: 'hint' }, 'Vul ook de waarde van rond 31 december van eerdere jaren in. Dan zie je het rendement per jaar.'),
@@ -73,13 +92,13 @@ export function updateScreen(app) {
     app.data.totals.length > 0 && card('Eerder ingevulde waarden',
       h('p', { class: 'hint' }, 'Een ingevulde totale waarde gaat voor op de koersen van die dag.'),
       h('ul', { class: 'positions' }, [...app.data.totals].reverse().map(t => h('li', null,
-        h('span', null, `${date(t.date)}: ${app.money(t.value)}`),
+        h('span', null, `${several ? names.get(t.source) + ', ' : ''}${date(t.date)}: ${app.money(t.value)}`),
         h('span', { class: 'row' },
           button('Wijzig', () => {
-            Object.assign(app.ui.drafts, { 'total.date': t.date, 'total.value': toInput(t.value) })
+            Object.assign(app.ui.drafts, { 'total.date': t.date, 'total.value': toInput(t.value), 'total.source': t.source })
             app.say('total', 'Pas de waarde aan en tik op "Waarde bewaren".')
           }, '', { 'aria-label': `Wijzig waarde van ${date(t.date)}` }),
-          button('Wis', () => confirm(`Waarde van ${date(t.date)} verwijderen?`) && app.save(removeTotal(app.data, t.date)), '', { 'aria-label': `Wis waarde van ${date(t.date)}` })))))),
+          button('Wis', () => confirm(`Waarde van ${date(t.date)} verwijderen?`) && app.save(removeTotal(app.data, t.date, t.source)), '', { 'aria-label': `Wis waarde van ${date(t.date)}` })))))),
     button('Naar overzicht', () => app.go('overview'), 'link'),
   ]
 }

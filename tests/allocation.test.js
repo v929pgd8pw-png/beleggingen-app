@@ -44,7 +44,7 @@ test('keuze nodig, voorkeur, lege groep met fonds', () => {
 })
 
 test('oude of ontbrekende koers: bedrag zonder stuks met reden', () => {
-  const stale = nextPurchase([pos(A, 1, 10, '2024-06-01')], [group('a', 100, [A])], { inleg: 50, today })
+  const stale = nextPurchase([pos(A, 1, 10, '2024-05-25')], [group('a', 100, [A])], { inleg: 50, today })
   assert.deepEqual([stale.groups[0].buyAmount, stale.groups[0].units, stale.withoutPrice], [50, null, [A]])
   assert.match(stale.groups[0].reason, /ouder/)
   const empty = nextPurchase([], [group('a', 100, [A])], { inleg: 50, today })

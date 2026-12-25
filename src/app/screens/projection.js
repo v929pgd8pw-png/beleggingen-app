@@ -1,71 +1,285 @@
-/** Projectie met aannames die je zelf invult. Zonder belasting. */
-import { h, card } from '../dom.js'
-import { parseAmount, num, toInput } from '../format.js'
-import { field, form, submit, message, draft } from '../ui.js'
-import { overview } from '../model.js'
-import { pathOf, simulate } from '../projection.js'
+/**
+ * Projectie: vaste scenario's of Monte Carlo, daaronder netto na kosten, box 3 en inflatie.
+ * Instellingen staan in data.forecast. Simulaties rekenen na het tekenen en worden bewaard in het geheugen.
+ */
+import { h, card, button } from '../dom.js'
+import { parseAmount, num, toInput, date } from '../format.js'
+import { field, message, forget } from '../ui.js'
+import { history, overview } from '../model.js'
+import {
+  pathOf, simulate, netPath, netSimulate, buildUp, taxSettings, allowance, BOX3, HORIZONS, RATE_MIN, RATE_MAX, MANUAL_SIGMA,
+} from '../projection.js'
 import { lineChart } from '../chart.js'
 
+const clampRate = v => Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10))
+const percent = v => v.toFixed(2).replace('.', ',') + '%'
+const amount = v => Math.abs(v) >= 1e7 ? `€ ${num(Math.round(v / 1e6))} mln` : Math.abs(v) >= 1e6 ? `€ ${num(Math.round(v / 1e5) / 10)} mln` : Math.abs(v) >= 1e4 ? `€ ${num(Math.round(v / 1e3))}k` : `€ ${num(Math.round(v))}`
+const NAMES = { mwr: 'rendement op je inleg sinds start', mwr5: 'rendement op je inleg over 5 jaar', twr: 'rendement zonder stortingen sinds start' }
+const SHORT = { mwr: 'Mijn rendement', mwr5: 'Laatste 5 jaar', twr: 'Zonder stortingen' }
+
+/** Uitkomst uit het geheugen, of null en straks rekenen: zo blijft typen en tikken soepel. */
+function simulation(app, key, compute) {
+  const cache = (app.ui.sim ??= new Map())
+  if (cache.has(key)) return cache.get(key)
+  cache.set(key, null)
+  setTimeout(() => {
+    if (app.ui.sim !== cache) return
+    let result
+    try { result = compute() } catch (e) { result = { error: e.message } }
+    cache.set(key, result)
+    while (cache.size > 8) cache.delete(cache.keys().next().value)
+    if (app.ui.route === 'projection') app.refresh()
+  }, 30)
+  return null
+}
+
+/** Alles wat getekend wordt, uit instellingen en historie. */
+function model(app) {
+  const today = app.today(), f = app.data.forecast
+  const o = overview(app.data, today), past = history(app.data, today)
+  const known = o.value == null || o.stale ? null : Math.round(o.value)
+  const start = f.start ?? known
+  const invest = parseAmount(app.data.invest.inleg).value
+  const pay = f.pay ?? (invest <= 1e6 ? invest : 0)
+  const options = { mwr: past.mwr, mwr5: past.mwr5, twr: past.twr }
+  const basis = options[f.basis] != null ? f.basis : options.mwr != null ? 'mwr' : options.twr != null ? 'twr' : null
+  const rate = f.rate ?? (basis ? options[basis] : null)
+  const estimate = past.vol?.sigma == null ? null : past.vol.sigma * 100
+  const sigma = f.sigma ?? estimate ?? MANUAL_SIGMA
+  const asOf = f.start == null && known != null ? o.asOf : today
+  const source = f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch` : null
+  return { f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon }
+}
+
 export function projectionScreen(app) {
-  const o = overview(app.data, app.today())
-  const fallback = o.value == null || o.stale || app.state.meta.hide ? '' : toInput(Math.round(o.value))
-  const run = () => {
-    const read = (key, label, def = '') => {
-      const text = draft(app, 'pro.' + key, def).trim()
-      const negative = key === 'rate' && text.startsWith('-')
-      const n = parseAmount(negative ? text.slice(1) : text)
-      if (n.error) throw new Error(`${label}: ${n.error}`)
-      return negative ? -n.value : n.value
-    }
-    try {
-      const start = read('start', 'Beginbedrag', fallback), pay = read('pay', 'Per maand'), years = read('years', 'Aantal jaren')
-      const rate = read('rate', 'Verwacht rendement')
-      const spread = draft(app, 'pro.spread').trim() ? read('spread', 'Schommeling') : 0
-      if (!Number.isInteger(years) || years < 1 || years > 60) throw new Error('Aantal jaren: kies 1 tot 60.')
-      if (rate <= -100 || rate > 50 || spread > 100) throw new Error('Kies een rendement tot 50% en een schommeling tot 100%.')
-      app.ui.projection = {
-        start, pay, years, path: pathOf(start, years, rate, pay),
-        range: spread > 0 ? simulate({ start, years, pay, annual: rate, vol: spread / 100 }) : null,
-      }
-      app.ui.messages = {}
-      app.go('projection')
-      app.announce('Projectie berekend.')
-    } catch (e) {
-      app.ui.projection = null
-      app.say('projection', e.message, true)
-    }
+  const m = model(app), { f, years, start, pay, rate, sigma } = m
+  const hidden = app.state.meta.hide
+  const whole = x => hidden ? app.money(x) : `€ ${num(Math.round(x))}`
+  const minus = v => v > 0.5 ? '− ' + whole(v) : whole(0)
+  const save = patch => {
+    return app.update(d => ({ ...d, forecast: { ...d.forecast, ...patch } }))
   }
-  const p = app.ui.projection
-  const whole = x => app.money(Math.round(x))
-  return [
-    h('h1', null, 'Projectie'),
-    card(null,
-      h('p', null, 'Een rekenvoorbeeld van hoe je vermogen kan groeien. Niemand weet wat beleggen gaat opleveren; daarom vul je je eigen aanname in.'),
-      form(run,
-        field(app, 'pro.start', 'Beginbedrag (euro)', { decimal: true, fallback }),
-        field(app, 'pro.pay', 'Inleg per maand (euro)', { decimal: true }),
-        field(app, 'pro.years', 'Aantal jaren', { decimal: true }),
-        field(app, 'pro.rate', 'Verwacht rendement per jaar (%)', { hint: 'Jouw eigen aanname; we vullen niets in. Een minteken mag.' }),
-        field(app, 'pro.spread', 'Schommeling per jaar (%, mag leeg)', { decimal: true, hint: 'Hoe sterk de koersen op en neer gaan. Ingevuld zie je ook een bandbreedte.' }),
-        submit('Bereken')),
-      message(app, 'projection')),
-    p && h('section', { class: 'card hero', 'aria-live': 'polite' },
-      h('p', { class: 'label' }, `Na ${p.years} jaar, bij precies jouw rendement`),
-      h('p', { class: 'big' }, whole(p.path.at(-1))),
-      h('p', null, `Daarvan zelf ingelegd (met beginbedrag): ${whole(p.start + p.pay * p.years * 12)}`),
-      p.range && h('ul', { class: 'facts' },
-        h('li', null, `Tegenvaller (1 op 10 is lager): ${whole(p.range.low)}`),
-        h('li', null, `Middelste uitkomst: ${whole(p.range.mid)}`),
-        h('li', null, `Meevaller (1 op 10 is hoger): ${whole(p.range.high)}`)),
+  const saveTax = patch => save({ tax: { ...app.data.forecast.tax, ...patch } })
+
+  const choice = (label, items) => h('div', { class: 'choice', role: 'group', 'aria-label': label },
+    items.map(([id, text, on, act]) => button(text, act, '', { id, 'aria-pressed': String(on) })))
+  const line = (label, value) => h('li', null, h('span', null, label), h('strong', null, value))
+  const key = (klasse, text) => h('span', { class: 'item' }, h('span', { class: `key ${klasse}` }), text + ' ')
+  const fold = (key, title, ...children) => h('details', { open: !!app.ui.open[key], ontoggle: e => { app.ui.open[key] = e.target.open } },
+    h('summary', null, title), ...children)
+  const tick = (id, label, checked, act) => h('label', { class: 'check', for: id },
+    h('input', { type: 'checkbox', id, checked, onchange: e => act(e.target.checked) }), label)
+  /** Getalveld dat bij verlaten bewaart; leeg = terug naar standaard. */
+  const number = (key, label, value, max, apply, { hint, secret = false, placeholder } = {}) => [
+    field(app, 'pro.' + key, label, {
+      decimal: true, hint, placeholder, fallback: value == null || (secret && hidden) ? '' : toInput(value),
+      onchange: e => {
+        const text = e.target.value.trim()
+        const n = text ? parseAmount(text) : { value: null }
+        if (n.error || n.value > max) return app.say('pro.' + key, `${label}: ${n.error ?? `hooguit ${num(max)}.`}`, true)
+        forget(app, 'pro.' + key)
+        delete app.ui.messages['pro.' + key]
+        apply(n.value)
+      },
+    }),
+    message(app, 'pro.' + key),
+  ]
+  const slider = (key, label, shown, value, min, max, step, format, apply) => {
+    const id = 'f-pro-' + key, out = h('span', null, shown)
+    return [
+      h('label', { class: 'slider', for: id }, label, out),
+      h('input', {
+        type: 'range', id, min, max, step, value,
+        oninput: e => { out.textContent = format(Number(e.target.value)) }, onchange: e => apply(Number(e.target.value)),
+      }),
+    ]
+  }
+
+  // ---- uitkomsten ----
+  const ready = start != null && rate != null
+  const mc = f.method === 'mc'
+  const startYear = Number(m.asOf.slice(0, 4)) + (Number(m.asOf.slice(5, 7)) >= 7 ? 1 : 0)
+  const tax = taxSettings(f, m.past.dividendYield)
+  const netOptions = { tax: f.box3 ? tax : null, startYear, inflation: f.real ? f.inflation : 0, index: f.index, indexRate: f.inflation }
+  let gross = null, net = null, error = null, busy = false
+  if (ready) {
+    try {
+      if (mc) {
+        const run = app.ui.run, input = { start, years, pay, vol: sigma / 100, annual: rate, run }
+        gross = simulation(app, JSON.stringify(input), () => simulate(input))
+        net = simulation(app, JSON.stringify([input, netOptions]), () => netSimulate({ ...input, ...netOptions }))
+        error = gross?.error ?? net?.error
+        busy = !gross || !net
+      } else {
+        gross = { paths: [rate - f.margin, rate, rate + f.margin].map(r => pathOf(start, years, r, pay)).concat([pathOf(start, years, 0, pay)]) }
+        net = { values: netPath(start, years, rate, pay, netOptions).values }
+      }
+    } catch (e) { error = e.message }
+  }
+  const fresh = ready && !error && !busy ? {
+    f, mc, years, start, pay, rate, source: m.source, asOf: m.asOf, tax, gross, net,
+    netUp: buildUp({ start, years, pay, rate, ter: f.ter ?? 0, tax, startYear, inflation: f.inflation, index: f.index }),
+  } : null
+  if (fresh) app.ui.last = fresh
+  // tijdens het rekenen blijft de vorige uitkomst (gedimd) staan, zodat de pagina niet verspringt
+  const view = fresh ?? (ready && busy ? app.ui.last : null)
+  const every = (path, step) => path.map((v, i) => [i * step, v])
+  const yText = hidden ? null : amount
+
+  const setRate = v => save({ rate: clampRate(v) })
+  const rateChoices = choice('Rendement kiezen', [
+    ...['mwr', 'mwr5', 'twr'].filter(k => m.options[k] != null)
+      .map(k => ['rate-' + k, SHORT[k], f.rate == null && m.basis === k, () => save({ rate: null, basis: k })]),
+    ...[4, 7].map(r => [`rate-${r}`, `${r}%`, f.rate === r, () => setRate(r)]),
+    ...(f.rate != null || f.basis !== 'mwr' ? [['rate-reset', 'Herstel', false, () => save({ rate: null, basis: 'mwr' })]] : []),
+  ])
+  const rateControl = [
+    slider('rate', 'Rendement per jaar', rate == null ? 'nog niet gekozen' : percent(rate), rate == null ? 0 : clampRate(rate),
+      RATE_MIN, RATE_MAX, 0.1, percent, setRate),
+    rateChoices,
+    h('p', { class: 'hint' }, f.rate != null ? 'Je eigen aanname.'
+      : m.basis ? `Je ${NAMES[m.basis]} tot ${date(m.past.asOf)}. Dit is historisch en geen voorspelling.`
+        : 'Je eigen historische rendement is nog niet bekend (minstens een jaar en een recente waarde nodig). Kies zelf een rendement.'),
+  ]
+
+  const xText = month => String(Number(view.asOf.slice(0, 4)) + Math.round(month / 12))
+  const netEnd = view && (view.mc ? view.net.paths[1] : view.net.values).at(-1)
+  const netName = view && ([view.f.box3 && 'na belasting', view.f.real && 'in koopkracht van nu'].filter(Boolean).join(', ') || 'zonder belasting en inflatie')
+
+  const hero = h('section', { class: busy ? 'card hero busy' : 'card hero', 'aria-live': 'polite', id: 'pro-result' },
+    !ready ? [
+      h('p', { class: 'label' }, start == null ? 'Vul een beginbedrag in' : 'Kies een rendement'),
+      h('p', null, start == null
+        ? 'De waarde van vandaag is niet bekend. Vul hieronder een beginbedrag in, of werk je waarden bij.'
+        : 'Kies hieronder een percentage, bijvoorbeeld 4% of 7%.'),
+    ] : error ? h('p', { class: 'msg bad' }, 'Projectie niet mogelijk: ' + error)
+      : !view ? h('p', { class: 'label' }, 'Bezig met rekenen…')
+        : [
+          h('p', { class: 'label' }, busy ? 'Bezig met rekenen…' : `${view.mc ? 'Middelste uitkomst' : 'Basisscenario'} na ${view.years} jaar (${xText(view.years * 12)})`),
+          h('p', { class: 'big' }, whole(view.gross.paths[1].at(-1))),
+          h('p', { class: 'hint' }, `Bij ${percent(view.rate)} per jaar (${view.source}). Vóór belasting en inflatie. Geen voorspelling.`),
+          h('p', null, `Netto (${netName}): `, h('strong', null, whole(netEnd))),
+        ])
+
+  const chart = () => {
+    const { gross, years, start, pay, rate, mc } = view, margin = view.f.margin
+    return [
       lineChart({
-        label: 'Groei bij jouw rendement, vergeleken met je inleg.',
-        yText: app.state.meta.hide ? null : v => '€ ' + num(Math.round(v)),
-        xText: m => m ? `${m / 12} jaar` : 'nu',
+        label: mc ? 'Bandbreedte van 5.000 simulaties vergeleken met je inleg.' : 'Drie vaste scenario\'s vergeleken met je inleg.',
+        yText, xText, middle: true, left: 140, height: 400, large: true,
+        bands: mc ? [
+          { klasse: 'outer', low: every(gross.paths[0], 3), high: every(gross.paths[2], 3) },
+          { klasse: 'inner', low: every(gross.paths[4], 3), high: every(gross.paths[5], 3) },
+        ] : [{ klasse: 'inner', low: every(gross.paths[0], 1), high: every(gross.paths[2], 1) }],
         series: [
-          { klasse: 'deposit', points: p.path.map((_, m) => [m, p.start + p.pay * m, false]) },
-          { klasse: 'value', points: p.path.map((v, m) => [m, v, false]) },
+          { klasse: 'gross', points: every(gross.paths[3], mc ? 3 : 1) },
+          { klasse: 'value', points: every(gross.paths[1], mc ? 3 : 1) },
         ],
       }),
-      h('p', { class: 'hint' }, 'Zonder belasting, kosten en inflatie. Dit is geen voorspelling.')),
+      h('p', { class: 'legend' }, key('value', mc ? 'Mediaan' : 'Basis'), key('deposit', 'Start + inleg'),
+        mc ? [key('band inner', 'Middelste 50%'), key('band', '80%')] : key('band inner', 'Laag tot hoog')),
+      h('ul', { class: 'lines' },
+        mc ? [
+          line('P90 (1 op 10 hoger)', whole(gross.paths[2].at(-1))),
+          line('P75', whole(gross.paths[5].at(-1))),
+          line('P50 (mediaan)', whole(gross.paths[1].at(-1))),
+          line('P25', whole(gross.paths[4].at(-1))),
+          line('P10 (1 op 10 lager)', whole(gross.paths[0].at(-1))),
+          line('Kans onder start + inleg', percent(gross.loss * 100)),
+        ] : [
+          line(`Hoog · ${percent(rate + margin)}`, whole(gross.paths[2].at(-1))),
+          line(`Basis · ${percent(rate)}`, whole(gross.paths[1].at(-1))),
+          line(`Laag · ${percent(rate - margin)}`, whole(gross.paths[0].at(-1))),
+        ],
+        line('Beginbedrag', whole(start)),
+        line('Nieuwe inleg', whole(pay * 12 * years))),
+    ]
+  }
+
+  const netChart = () => {
+    const { net, years, start, pay, rate, mc } = view
+    return [
+      h('p', { class: 'label' }, `Netto na ${years} jaar, ${netName}`),
+      h('p', { class: 'big', id: 'pro-net' }, whole(netEnd)),
+      lineChart({
+        label: 'Netto vermogen vergeleken met hetzelfde zonder belasting en inflatie.', yText, xText, middle: true, left: 140, height: 400, large: true,
+        bands: mc ? [{ klasse: 'outer', low: every(net.paths[0], 3), high: every(net.paths[2], 3) }] : [],
+        series: [
+          { klasse: 'gross', points: every(pathOf(start, years, rate, pay), 1) },
+          { klasse: 'value', points: every(mc ? net.paths[1] : net.values, mc ? 3 : 1) },
+        ],
+      }),
+      h('p', { class: 'legend' }, key('value', mc ? 'Netto mediaan (met 80%-band)' : 'Netto'), key('deposit', 'Zonder belasting en inflatie')),
+    ]
+  }
+
+  const buildUpList = () => {
+    const { netUp, tax } = view
+    return [
+      h('h3', null, 'Opbouw basisscenario'),
+      h('ul', { class: 'lines', id: 'pro-buildup' },
+        line('Zonder kosten, belasting en inflatie', whole(netUp.gross)),
+        line(`Fondskosten (${num(view.f.ter ?? 0)}% per jaar)`, minus(netUp.costs)),
+        line('Box 3-belasting', minus(netUp.tax)),
+        line('Inflatie', minus(netUp.inflation)),
+        line('Wat je overhoudt', whole(netUp.net)),
+        line('Latente belasting bij alles verkopen', minus(netUp.latent))),
+      h('p', { class: 'hint' }, `De opbouw rekent altijd met belasting en inflatie, ook als je die hierboven uitzet. Vanaf ${tax.start_nieuw} betaal je over koerswinst pas bij verkoop. De latente belasting is wat je zou betalen als je aan het eind alles in één jaar verkoopt; die zit niet in het eindbedrag.`),
+    ]
+  }
+
+  const volatility = m.estimate == null
+    ? `Geen betrouwbare schatting uit je eigen maandrendementen. ${f.sigma == null ? `${MANUAL_SIGMA}% is` : 'Dit is'} een handmatige aanname.`
+    : `Geschat uit ${m.past.vol.months} maandrendementen (${m.past.vol.from} t/m ${m.past.vol.to}): ${percent(m.estimate)}.${m.past.vol.status !== 'ok' ? ' ' + m.past.vol.status + '.' : ''}`
+
+  return [
+    h('h1', null, 'Projectie'),
+    hero,
+    card(null,
+      h('p', { class: 'hint' }, 'Een rekenvoorbeeld van hoe je vermogen kan groeien. Niemand weet wat beleggen gaat opleveren.'),
+      h('div', { class: 'choice four', role: 'group', 'aria-label': 'Looptijd' }, HORIZONS.map(n =>
+        button(`${n} jr`, () => save({ horizon: n }), '', { id: `term-${n}`, 'aria-label': `${n} jaar`, 'aria-pressed': String(years === n) }))),
+      choice('Methode', [['method-vast', 'Vaste scenario\'s', !mc, () => save({ method: 'vast' })], ['method-mc', 'Monte Carlo', mc, () => save({ method: 'mc' })]]),
+      view && chart(),
+      view?.mc && h('div', { class: 'row' }, button('Opnieuw simuleren', () => { app.ui.run++; app.refresh() }, '', { id: 'pro-rerun' }),
+        h('span', { class: 'hint' }, `5.000 paden, reeks ${app.ui.run + 1}`))),
+    card('Uitgangspunten',
+      rateControl,
+      number('pay', 'Inleg per maand (euro)', f.pay ?? pay, 1e6, v => save({ pay: v }), { secret: true, hint: 'Aan het einde van elke maand.' }),
+      number('start', 'Beginbedrag (euro)', start, 1e12, v => save({ start: v }), {
+        secret: true, placeholder: hidden ? 'verborgen' : null,
+        hint: m.known == null ? 'Je huidige waarde is niet bekend; vul zelf een bedrag in.' : 'Leeg = je huidige waarde.',
+      }),
+      mc ? fold('vol', 'Schommeling (volatiliteit)',
+        slider('sigma', 'Schommeling per jaar', percent(sigma), Math.min(40, sigma), 0, 40, 0.01, percent, v => save({ sigma: v })),
+        h('p', { class: 'hint' }, volatility),
+        f.sigma != null && h('div', { class: 'row' }, button(m.estimate == null ? 'Herstel aanname' : 'Herstel schatting', () => save({ sigma: null }), '', { id: 'pro-sigma-reset' })))
+        : slider('margin', 'Afwijking per jaar', `± ${num(f.margin)} procentpunt`, f.margin, 0, 20, 0.5, v => `± ${num(v)} procentpunt`, v => save({ margin: v })),
+      fold('how', 'Hoe werkt dit?',
+        h('p', { class: 'hint' }, mc
+          ? 'Maandrendementen zijn normaal verdeeld met gemiddelde ln(1+g)/12 en standaardafwijking gelijk aan de jaarschommeling gedeeld door √12. Extreme koersbewegingen kunnen onderschat zijn. Dezelfde toevalsreeks blijft actief tot je opnieuw simuleert.'
+          : 'De band toont twee vaste jaarrendementen rond het basisrendement. Er is geen kans aan gekoppeld; de uitkomst kan ook buiten de band vallen.'),
+        h('p', { class: 'hint' }, 'MWR is je eigen rendement, met het moment van storten erin; TWR meet alleen de keuze van beleggingen.'))),
+    card('Netto: wat je overhoudt',
+      view && netChart(),
+      tick('pro-real', 'Koopkracht van nu', f.real, v => save({ real: v })),
+      tick('pro-box3', 'Na belasting (box 3)', f.box3, v => save({ box3: v })),
+      number('ter', 'Fondskosten per jaar (%)', f.ter, 5, v => save({ ter: v }), { hint: 'Gewogen lopende kosten (TER) van je fondsen. Leeg = 0. Ze zitten al in je rendement en gaan er niet nog eens af.' }),
+      view && buildUpList(),
+      h('p', { class: 'hint' }, `Belastingregels met peildatum ${BOX3.peildatum} (secundaire bronnen). Voor 2027 en 2028 zijn de bedragen nog niet bevestigd en gelden de cijfers van 2026. De koerswinst tot invoering telt als onbelast (aanname). Controleer dit zelf; dit is geen belastingadvies.`),
+      fold('inflation', 'Inflatie en inleg',
+        number('inflation', 'Inflatie per jaar (%)', f.inflation, 15, v => save({ inflation: v ?? 2 })),
+        tick('pro-index', 'Inleg groeit mee met inflatie', f.index, v => save({ index: v }))),
+      fold('tax', 'Belastinginstellingen',
+        h('p', { class: 'label' }, 'Fiscale partner'),
+        choice('Fiscale partner', [['partner-0', 'Nee', !f.tax.partner, () => saveTax({ partner: false })], ['partner-1', 'Ja', f.tax.partner, () => saveTax({ partner: true })]]),
+        h('p', { class: 'label' }, 'Nieuw stelsel vanaf'),
+        choice('Nieuw stelsel vanaf', [2028, 2029, 2031].map(y => [`start-${y}`, String(y), f.tax.start_nieuw === y, () => saveTax({ start_nieuw: y })])),
+        number('used', 'Vrijstelling al gebruikt (spaargeld e.d.)', f.tax.used, 1e8, v => saveTax({ used: v ?? 0 })),
+        number('vrijstelling', 'Heffingsvrij vermogen p.p.', tax.vrijstelling, 1e7, v => saveTax({ vrijstelling: v })),
+        number('forfait', 'Forfait beleggingen (%)', tax.forfait, 20, v => saveTax({ forfait: v })),
+        number('tarief', `Tarief tot en met ${tax.start_nieuw - 1} (%)`, tax.tarief, 60, v => saveTax({ tarief: v })),
+        number('dividend', `Dividendrendement (%)${f.tax.dividend == null ? ' · geschat' : ''}`, tax.dividendrendement, 15, v => saveTax({ dividend: v })),
+        h('p', { class: 'hint' }, `Vrij vermogen nu: ${whole(allowance(tax))}. Vanaf ${tax.start_nieuw}: heffingsvrij resultaat ${whole(tax.heffingsvrij_resultaat)} p.p., ${num(tax.tarief_laag)}% tot ${whole(tax.grens)}, daarboven ${num(tax.tarief_hoog)}%. Het geschatte dividendrendement is je dividend van de laatste twaalf maanden gedeeld door je waarde.`))),
   ]
 }

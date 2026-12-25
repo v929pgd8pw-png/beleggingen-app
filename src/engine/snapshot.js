@@ -3,7 +3,7 @@
  *
  * Verschillen met de serverversie:
  * - chart: [datum, waarde, kostbasis, netto-inleg, exact]; bij exact=false is de waarde een schatting.
- * - companies en breakdown zijn null en benchmark heeft status "niet beschikbaar"; zie `unavailable`.
+ * - companies en breakdown zijn null; benchmark heeft alleen cijfers als er een koersreeks is meegegeven; zie `unavailable`.
  * - issues: meldingen uit de import. Bij een blokkerende melding zijn waarde en rendementen leeg.
  */
 import { compare } from './benchmark.js'
@@ -27,7 +27,7 @@ export function build({ activities, prices = [], settings = {}, now = new Date()
   const flows = flowsFromActivities(acts)
   const deposits = netDeposits(points.map(p => p.date), flows)
   const chart = points.map((p, i) => [p.date, blocked ? null : round(p.value), round(p.invested), round(deposits[i]), !blocked && p.exact])
-  const { twr, mwr } = sparseReturns(points, flows, blocked)
+  const { twr, mwr, index = null } = sparseReturns(points, flows, blocked)
   const exact = blocked ? [] : points.filter(p => p.exact && p.value != null)
   const end = exact.at(-1) ?? null
   const current = end && dayNumber(today) - dayNumber(end.date) <= MAX_AGE_DAYS ? end.value : null
@@ -57,6 +57,8 @@ export function build({ activities, prices = [], settings = {}, now = new Date()
   const months = new Map()
   for (const a of of('DIVIDEND')) months.set(a.date.slice(0, 7), (months.get(a.date.slice(0, 7)) || 0) + a.valueInBaseCurrency)
 
+  const bench = benchmark({ activities: acts, symbol: settings.benchmark || null, prices: known, index, points: exact })
+
   return {
     schema: SCHEMA,
     as_of: end?.date ?? null,
@@ -76,7 +78,7 @@ export function build({ activities, prices = [], settings = {}, now = new Date()
     twr: { ...twr, method: 'waarde + werkelijke geldstromen (kosten inbegrepen); alleen exacte waarderingen' },
     mwr,
     chart,
-    benchmark: benchmark({ activities: acts, symbol: settings.benchmark || null, prices: known }),
+    benchmark: bench,
     dividends: { months: [...months].sort().map(([m, v]) => [m, round(v)]), basis: 'bedrag vóór eventueel ingehouden fee' },
     positions: rows,
     breakdown: null,
@@ -84,7 +86,7 @@ export function build({ activities, prices = [], settings = {}, now = new Date()
     unavailable: {
       breakdown: 'Verdelingen vragen fondsgegevens die de app niet heeft.',
       companies: 'Onderliggende bedrijven vragen fondsgegevens die de app niet heeft.',
-      benchmark: 'Nog geen koerspakket.',
+      ...(bench.status === 'ok' ? {} : { benchmark: bench.reden }),
     },
     issues,
   }

@@ -4,6 +4,8 @@ import { date, pct, num } from '../format.js'
 import { overview } from '../model.js'
 import { lineChart } from '../chart.js'
 import { dayNumber } from '../../engine/positions.js'
+import { comparisonCard } from './compare.js'
+import { combinedOverview, reportedCards } from './accounts.js'
 
 const UNKNOWN = 'nog niet bekend'
 
@@ -22,6 +24,7 @@ const stat = (label, value, note) => h('div', { class: 'stat' }, h('dt', null, l
 
 export function overviewScreen(app) {
   const o = overview(app.data, app.today())
+  if (o.combined) return combinedOverview(app, o)
   const money = x => x == null ? UNKNOWN : app.money(x)
   const r = o.returns
   return [
@@ -46,12 +49,12 @@ export function overviewScreen(app) {
           p.blocked ? 'Aantal onzeker door een melding in je bestand' : `${num(p.quantity)} stuks` + (p.price_date ? ` · koers ${app.money(p.last_price)} op ${date(p.price_date)}` : ''))),
         h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share))))))
         : h('p', null, 'Je hebt nu niets in bezit.'),
-      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Nieuw bestand inlezen', () => app.go('import')))),
+      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
   ]
 }
 
 export function historyScreen(app) {
-  const o = overview(app.data, app.today())
+  const o = overview(app.data, app.today(), app.benchmarkSeries)
   const rows = o.chart
   const perMonth = [...new Map(rows.map(r => [r[0].slice(0, 7), r])).values()].reverse()
   const hidden = app.state.meta.hide
@@ -67,11 +70,13 @@ export function historyScreen(app) {
   const estimated = rows.some(r => r[1] != null && !r[4])
   return [
     h('h1', null, 'Historie'),
-    fix(app, o),
+    !o.combined && fix(app, o),
     card('Waarde en inleg',
       chart ?? h('p', null, 'Er zijn nog te weinig gegevens voor een grafiek.'),
       h('p', { class: 'legend' }, h('span', { class: 'key value' }), 'Waarde ', h('span', { class: 'key deposit' }), 'Inleg'),
       estimated && h('p', { class: 'hint' }, 'Gestippeld = schatting met oudere koersen.'),
+      o.combined && h('p', { class: 'hint' }, 'Alle rekeningen samen, op datums waarop van elke rekening de waarde bekend is (einde van een maand of jaar).'
+        + (o.combined.limited ? ' Stortingen zonder datum staan in de grafiek aan het einde van hun periode.' : '')),
       h('details', null, h('summary', null, 'Als tabel'),
         h('table', null,
           h('thead', null, h('tr', null, ['Datum', 'Waarde', 'Inleg'].map(t => h('th', { scope: 'col' }, t)))),
@@ -79,12 +84,14 @@ export function historyScreen(app) {
             h('th', { scope: 'row' }, date(r[0])),
             h('td', null, r[1] == null ? 'onbekend' : app.money(r[1]) + (r[4] ? '' : ' (schatting)')),
             h('td', null, app.money(r[3])))))))),
+    comparisonCard(app, o.benchmark),
     card('Rendement per jaar',
       o.years.length ? h('ul', { class: 'facts' }, o.years.map(y => h('li', null,
         `${y.year}${y.partial ? ' (deel van het jaar)' : ''}: ${y.value == null ? UNKNOWN : pct(y.value)}`)))
         : h('p', null, UNKNOWN),
-      h('p', { class: 'hint' }, 'Voor een jaar is de waarde rond 31 december nodig.'),
+      h('p', { class: 'hint' }, o.combined ? 'Rendement op je inleg, alle rekeningen samen.' : 'Voor een jaar is de waarde rond 31 december nodig.'),
       button('Waarde van een oud jaar invullen', () => app.go('update'))),
+    reportedCards(app),
     card('Dividend per jaar',
       o.dividendYears.length ? h('ul', { class: 'facts' }, o.dividendYears.map(([y, v]) => h('li', null, `${y}: ${app.money(v)}`)))
         : h('p', null, 'Nog geen dividend ontvangen.')),

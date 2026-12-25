@@ -1,5 +1,6 @@
 /** Opstarten, navigatie en de ene plek waar toestand wordt gewijzigd. */
 import { h, icon, button } from './dom.js'
+import { forget } from './ui.js'
 import { money, localDate } from './format.js'
 import { needsBackupReminder, emptyState } from './model.js'
 import { demoState } from './demo.js'
@@ -10,13 +11,15 @@ import { updateScreen } from './screens/update.js'
 import { groupsScreen } from './screens/groups.js'
 import { projectionScreen } from './screens/projection.js'
 import { moreScreen, restoreScreen } from './screens/more.js'
+import { datesScreen } from './screens/accounts.js'
+import { quotesScreen, fetchQuotes } from './screens/prices.js'
 
 const TABS = [
   ['overview', 'Overzicht', 'home', overviewScreen], ['history', 'Historie', 'history', historyScreen],
   ['groups', 'Mijn verdeling', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
   ['more', 'Meer', 'more', moreScreen],
 ]
-const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen }
+const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen }
 
 const real = createStore(idbBackend())
 let store = real, queue = Promise.resolve()
@@ -26,15 +29,25 @@ export const app = {
   version: self.APP_VERSION,
   state: emptyState(),
   demo: false,
-  ui: { route: 'overview', drafts: {}, messages: {} },
+  ui: { route: 'overview', drafts: {}, messages: {}, open: {}, run: 0 },
   get data() { return this.state.data },
   today: () => localDate(),
+  /** Koersreeks [{date, value}] van de benchmark in euro, als die is opgehaald. */
+  benchmarkSeries: () => app.data.benchmark.length ? app.data.benchmark : null,
+  /** Fondsinhoud van gewone ETF's ({isin: {lines, source, asOf, proxyOf}}); die bestanden zijn er nog niet. */
+  holdings: () => null,
+  /** De sleutel staat los van de gegevens; in het voorbeeld is er geen. */
+  getKey: () => store.getKey(),
+  async setKey(key) { await store.setKey(key); this.ui.hasKey = !!key },
+  autoQuotes: () => fetchQuotes(app, { auto: true }).catch(() => {}),
+  refresh: () => render(),
   money(x) { return money(x, this.state.meta.hide) },
 
   go(route) {
     if (route !== this.ui.route) history.pushState({ route }, '')
     this.ui.route = route
     this.ui.messages = {}
+    forget(this, 'pro.') // een niet aangenomen invoer blijft niet staan zonder melding
     render()
     window.scrollTo(0, 0)
   },
@@ -46,12 +59,23 @@ export const app = {
   save(data, meta = {}) {
     return write(s => ({ ...s, data, meta: { ...s.meta, changedAt: new Date().toISOString(), ...meta } }))
   },
+  /** Wijziging op de nieuwste gegevens, ook als er nog een bewaaractie loopt. */
+  update(change) {
+    return write(s => ({ ...s, data: change(s.data), meta: { ...s.meta, changedAt: new Date().toISOString() } }))
+  },
+  /** Door de app zelf opgehaalde gegevens: geen reden om opnieuw om een back-up te vragen. */
+  quietly(change) { return write(s => ({ ...s, data: change(s.data) })) },
   saveMeta(meta) { return write(s => ({ ...s, meta: { ...s.meta, ...meta } })) },
 
   /** Half ingevulde schermen mogen niet meegaan van of naar het voorbeeld. */
   resetUi() {
     this.ui.drafts = {}
-    this.ui.editor = this.ui.projection = this.ui.pending = this.ui.restore = this.ui.backupFile = null
+    this.ui.open = {}
+    this.ui.sim = this.ui.last = null
+    this.ui.run = 0
+    this.ui.editor = this.ui.pending = this.ui.restore = this.ui.backupFile = this.ui.failed = this.ui.quoteResult = null
+    this.ui.fetching?.abort.abort()
+    this.ui.hasKey = this.ui.sub = undefined
   },
   async startDemo() {
     const state = demoState()
@@ -117,11 +141,11 @@ function banners() {
 }
 
 export function render() {
-  const route = app.ui.route, hasData = !!app.data.import
+  const route = app.ui.route, hasData = app.data.sources.length > 0
   const tab = TABS.find(t => t[0] === route)
   const screen = PAGES[route] ?? (hasData ? (tab ?? TABS[0])[3] : welcome)
   const root = document.getElementById('app')
-  const focused = document.activeElement?.id
+  const active = document.activeElement, focused = active?.id, caret = [active?.selectionStart, active?.selectionEnd]
   root.className = hasData ? 'with-nav' : ''
   root.replaceChildren(
     hasData ? h('nav', { 'aria-label': 'Hoofdmenu' }, TABS.map(([key, label, pic]) =>
@@ -129,7 +153,11 @@ export function render() {
     h('main', null, banners(), screen(app)),
     h('footer', null, `Versie ${app.version}`),
   )
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true })
+  const again = focused && document.getElementById(focused)
+  if (again) {
+    again.focus({ preventScroll: true })
+    if (caret[0] != null && again.type === 'text') again.setSelectionRange(...caret)
+  }
 }
 
 async function registerWorker() {
@@ -149,3 +177,4 @@ for (const type of ['dragover', 'drop']) addEventListener(type, e => e.preventDe
 app.state = await load()
 render()
 registerWorker().catch(() => {})
+app.autoQuotes()

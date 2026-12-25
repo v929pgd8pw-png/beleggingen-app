@@ -2,6 +2,8 @@
 import { importAccount } from '../import/degiro.js'
 import { isinCheckDigit, localDate } from './format.js'
 import { emptyState, makeImport } from './model.js'
+import { normalise } from '../engine/companies.js'
+import { monthEnd } from '../engine/portfolio.js'
 
 const HEAD = 'Datum,Tijd,Valutadatum,Product,ISIN,Omschrijving,FX,Mutatie,,Saldo,,Order Id'
 const isin = body => body + isinCheckDigit(body)
@@ -39,16 +41,62 @@ export function demoCsv(today = localDate()) {
   return [HEAD, ...rows.reverse()].join('\n')
 }
 
+const MANAGED = ['Demo Aandelenfonds Beheer', 'Demo Rentefonds Beheer', 'Demo Vastgoedfonds Beheer']
+
+/** Verzonnen vermogensbeheer-rekening: 3 jaar historie en het lopende jaar per maand, t/m vorige maand. */
+export function demoAureus(today = localDate()) {
+  const asOf = day(today, MONTHS, 0), last = Number(asOf.slice(0, 4)), upTo = Number(asOf.slice(5, 7))
+  const flows = [], years = [], months = []
+  const round = x => Math.round(x * 100) / 100
+  let value = 0
+  const step = (deposit, rate) => {
+    const begin = value, result = round((begin + deposit) * rate)
+    value = round(begin + deposit + result)
+    return { begin, deposits: deposit, withdrawals: 0, result, end: value, twr: rate, twrCumulative: rate }
+  }
+  for (let year = last - 3; year < last; year++) {
+    const deposit = year === last - 3 ? 20000 : 3000
+    years.push({ year, ...step(deposit, 0.045), asOf })
+    flows.push({ period: String(year), kind: 'in', date: `${year}-03-15`, amount: deposit })
+  }
+  const open = value
+  for (let m = 1; m <= upTo; m++) {
+    const month = `${last}-${String(m).padStart(2, '0')}`
+    months.push({ month, ...step(m === 2 ? 3000 : 0, 0.004 + 0.006 * Math.sin(m)), asOf })
+  }
+  const deposits = months.reduce((t, m) => t + m.deposits, 0), result = round(months.reduce((t, m) => t + m.result, 0))
+  years.push({ year: last, begin: open, deposits, withdrawals: 0, result, end: value, twr: round(result / (open + deposits) * 1000) / 1000, twrCumulative: 0.15, asOf })
+  const position = (name, category, sub, share) => ({ name, category, sub, group: null, quantity: 100, currency: 'EUR', price: round(value * share / 100), value: Math.round(value * share), weight: share, cash: false })
+  const company = (name, sub, weight) => ({ name, category: 'Aandelen', sub, group: 'Individuele aandelen', quantity: 10, currency: 'EUR', price: 100, value: 1000, weight, cash: false })
+  const positions = [
+    position(MANAGED[0], 'Aandelen', 'Actief', 0.6), position(MANAGED[1], 'Obligaties', 'Staats', 0.3), position(MANAGED[2], 'Alternatieve beleggingen', 'Vastgoed', 0.08),
+    { name: 'Liquiditeiten', category: 'Liquiditeiten', sub: null, group: null, quantity: null, currency: 'EUR', price: null, value: Math.round(value * 0.02), weight: 0.02, cash: true },
+  ]
+  return {
+    id: 'demo-aureus', kind: 'aureus', name: 'Auréus (voorbeeld)', account: '000', asOf, periodStart: `${last}-01-01`, startMonth: `jan-${last - 3}`, total: value,
+    months, years, costs: [{ year: last, bank: 40, management: round(value * 0.008), interest: 0, asOf }], positions,
+    contents: [{
+      name: MANAGED[0], asOf, total: positions[0].value,
+      lines: [company('Voorbeeld Chips NV', 'IT', 0.22), company('Proefpharma SE', 'Gezondheidszorg', 0.18), company('Testbank Groep', 'Financieel', 0.15),
+        company('Verzonnen Energie', 'Energie', 0.1), company('Demo Retail', 'Consument', 0.08), company('Schijnsoft', 'IT', 0.07),
+        { ...company('Demo Index ETF', 'Markt', 0.2), group: 'Markt' }],
+    }],
+    regions: [{ name: 'Europa', weight: 0.4, indexWeight: null }, { name: 'Noord Amerika', weight: 0.5, indexWeight: null }, { name: 'Overige', weight: 0.1, indexWeight: null }],
+    sectors: [], index: null, currencies: [], benchmarks: [], issues: [], flows,
+  }
+}
+
 export function demoState(today = localDate()) {
   const state = emptyState(), data = state.data
-  data.import = makeImport(importAccount(demoCsv(today)), today + 'T00:00:00Z')
+  const imported = makeImport(importAccount(demoCsv(today)), today + 'T00:00:00Z')
+  const aureus = demoAureus(today)
+  data.sources = [{ id: 'demo-degiro', kind: 'degiro', name: 'DEGIRO (voorbeeld)', import: imported }, aureus]
   const dates = new Map([[today, MONTHS]])
-  for (let m = 0; m < MONTHS; m++) {
-    const last = day(today, m + 1, 0)
-    if (last.endsWith('-12-31')) dates.set(last, m)
-  }
+  // een koers aan elk maandeinde, zodat beide rekeningen samen te waarderen zijn
+  for (let m = 0; m < MONTHS; m++) dates.set(monthEnd(day(today, m, 1).slice(0, 7)), m)
   for (const [date, m] of dates) for (const f of DEMO_FUNDS) data.prices.push({ isin: f.isin, date, price: priceAt(f, m) / 100 })
-  data.groups = DEMO_FUNDS.map((f, i) => ({ id: `demo${i}`, naam: ['Wereld', 'Opkomend', 'Obligaties'][i], streef: [60, 20, 20][i], isins: [f.isin], voorkeur: f.isin }))
+  const managed = i => `a:${aureus.id}:${normalise(MANAGED[i])}`
+  data.groups = DEMO_FUNDS.map((f, i) => ({ id: `demo${i}`, naam: ['Wereld', 'Opkomend', 'Obligaties'][i], streef: [60, 20, 20][i], isins: [f.isin, ...(i === 0 ? [managed(0)] : i === 2 ? [managed(1)] : [])], voorkeur: f.isin }))
   data.invest = { inleg: '500', minOrder: '' }
   return state
 }

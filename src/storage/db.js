@@ -3,10 +3,17 @@
  * createStore voegt revisiecontrole en schemamigratie toe; in tests volstaat memoryBackend().
  */
 import { emptyState } from '../app/model.js'
+import { defaultForecast } from '../app/projection.js'
+import { upgradeData } from './upgrade.js'
 
-export const SCHEMA = 1
+export const SCHEMA = 3
 /** MIGRATIONS[n] zet schema n om naar n+1. */
-const MIGRATIONS = {}
+const MIGRATIONS = {
+  // 1 -> 2: instellingen van de projectie
+  1: r => ({ ...r, schema: 2, data: { ...r.data, forecast: defaultForecast() } }),
+  // 2 -> 3: meerdere rekeningen en automatische koersen
+  2: r => ({ ...r, schema: 3, data: upgradeData(r.data) }),
+}
 
 export class StorageError extends Error {
   constructor(code, message) { super(message); this.name = 'StorageError'; this.code = code }
@@ -31,19 +38,24 @@ export function createStore(backend) {
       await backend.put(next, state.revision)
       return next
     },
+    // de sleutel van de koersdienst staat los van de gegevens en komt dus nooit in een back-up
+    getKey: () => backend.getKey(),
+    setKey: key => backend.putKey(key),
     wipe: () => backend.clear(),
   }
 }
 
 export function memoryBackend(initial = null) {
-  let record = initial && structuredClone(initial)
+  let record = initial && structuredClone(initial), apiKey = ''
   return {
+    async getKey() { return apiKey },
+    async putKey(k) { apiKey = k },
     async get() { return record && structuredClone(record) },
     async put(next, expected) {
       if ((record?.revision ?? '') !== expected) throw conflict()
       record = structuredClone(next)
     },
-    async clear() { record = null },
+    async clear() { record = null; apiKey = '' },
   }
 }
 
@@ -80,6 +92,8 @@ export function idbBackend(name = 'beleggingen') {
       const r = store.get('main')
       r.onsuccess = () => (r.result?.revision ?? '') === expected ? store.put(next, 'main') : fail(conflict())
     }),
+    getKey: () => tx('readonly', (store, done) => { const r = store.get('key'); r.onsuccess = () => done(typeof r.result === 'string' ? r.result : '') }),
+    putKey: key => tx('readwrite', store => { key ? store.put(key, 'key') : store.delete('key') }),
     clear: () => tx('readwrite', store => { store.clear() }),
   }
 }

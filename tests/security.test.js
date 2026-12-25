@@ -30,7 +30,7 @@ test('precachelijst klopt met de bestanden en alle imports', () => {
 test('CSP in pagina en headers, zonder unsafe', () => {
   const meta = read('index.html').match(/Content-Security-Policy" content="([^"]+)"/)[1]
   const headers = securityHeaders(), csp = headers['Content-Security-Policy']
-  for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "form-action 'none'", "base-uri 'none'"]) {
+  for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self' https://www.alphavantage.co https://api.twelvedata.com https://api.frankfurter.dev", "manifest-src 'self'", "worker-src 'self'", "form-action 'none'", "base-uri 'none'"]) {
     assert.ok(meta.split('; ').includes(rule), rule)
     assert.ok(csp.split('; ').includes(rule), rule)
   }
@@ -42,16 +42,24 @@ test('CSP in pagina en headers, zonder unsafe', () => {
   assert.ok(!/<script(?![^>]*\ssrc=)|<style|\sstyle=|\son\w+=/.test(read('index.html')))
 })
 
+const URLS = {
+  'src/app/quotes.js': ['https://finance.yahoo.com/lookup/?s='],
+  'src/prices/alphavantage.js': ['https://www.alphavantage.co/query', 'https://www.alphavantage.co/support/#api-key'],
+  'src/prices/symbols.js': ['https://api.twelvedata.com/symbol_search'],
+  'src/prices/fx.js': ['https://api.frankfurter.dev/v1/'],
+}
+
 test('geen HTML uit tekst, geen eval, geen logregels, geen andere sites', () => {
   for (const f of [...sources, 'sw.js']) {
     const code = read(f)
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\s*\(|new Function|DOMParser|createContextualFragment/.test(code), f)
     assert.ok(!/console\./.test(code), `${f}: console`)
     assert.ok(!/setAttribute\(\s*'style'|style:\s*(`|'(?!currency'|percent'))/.test(code), `${f}: style-attribuut`)
-    if (f === 'src/app/quotes.js') assert.deepEqual(code.match(/https?:\/\/[^'\s]+/g), ['https://finance.yahoo.com/lookup/?s='])
-    else assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(code), `${f}: externe url`)
+    // elke externe host alleen in zijn eigen bestand
+    const urls = [...new Set((code.match(/https?:\/\/[^'\s`]+/g) ?? []).filter(u => u !== 'http://www.w3.org/2000/svg'))]
+    assert.deepEqual(urls, URLS[f] ?? [], `${f}: externe url`)
     assert.ok(!/XMLHttpRequest|sendBeacon|WebSocket|EventSource/.test(code), f)
-    if (f !== 'sw.js') assert.ok(!/\bfetch\s*\(/.test(code), `${f}: fetch`)
+    if (f !== 'sw.js' && !f.startsWith('src/prices/')) assert.ok(!/\bfetch\s*\(/.test(code), `${f}: fetch`)
   }
 })
 

@@ -1,11 +1,13 @@
-/** Welkom en het inlezen van het DEGIRO-bestand. */
+/** Welkom en het inlezen van bestanden: DEGIRO (CSV) en Auréus (PDF). */
 import { h, button, card } from '../dom.js'
 import { date } from '../format.js'
 import { filePicker, message } from '../ui.js'
-import { makeImport, lessCoverage, applyImport, issueSummary, heldPositions } from '../model.js'
-import { importAccount, ImportError, MAX_BYTES } from '../../import/degiro.js'
+import { lessCoverage, issueSummary, heldPositions } from '../model.js'
+import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES } from '../accounts.js'
+import { ImportError } from '../../import/degiro.js'
+import { aureusPoints } from '../../engine/portfolio.js'
 
-const ACCEPT = '.csv,text/csv,text/comma-separated-values,application/vnd.ms-excel'
+const ACCEPT = '.csv,.pdf,text/csv,application/pdf,text/comma-separated-values,application/vnd.ms-excel'
 
 function installHint(app) {
   const ua = navigator.userAgent
@@ -20,97 +22,140 @@ function installHint(app) {
 }
 
 const steps = () => [
+  h('h3', null, 'DEGIRO (CSV)'),
   h('ol', null,
     h('li', null, 'Log in bij DEGIRO en zet de taal op Nederlands.'),
     h('li', null, 'Ga naar Inbox en dan Rekeningoverzicht.'),
     h('li', null, 'Kies als begindatum een dag vóór je eerste storting.'),
     h('li', null, 'Exporteer als CSV.')),
   h('p', { class: 'hint' }, 'De namen van de menu\u2019s kunnen bij DEGIRO net anders zijn.'),
+  h('h3', null, 'Auréus (PDF)'),
+  h('p', null, 'Gebruik de PDF "Rapportage over de periode …" die je van Auréus krijgt. Meerdere rapporten van verschillende jaren of maanden vullen elkaar aan.'),
 ]
 
 export function welcome(app) {
   return [
     h('h1', null, 'Je beleggingen in één overzicht'),
-    h('p', null, 'Kies het bestand dat je uit DEGIRO haalt. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
-    h('p', { class: 'promise' }, 'Je gegevens blijven op dit apparaat. Niemand anders kan ze zien, ook de maker niet.'),
-    h('p', { class: 'hint' }, 'Wel goed om te weten: wie dit apparaat kan ontgrendelen, kan ze bekijken. De hostingpartij ziet dat de pagina bezocht wordt, niet je gegevens.'),
+    h('p', null, 'Kies je bestanden van DEGIRO en Auréus. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
+    h('p', { class: 'promise' }, 'Je bestanden blijven op dit apparaat. Niemand anders kan ze zien, ook de maker niet.'),
+    h('p', { class: 'hint' }, 'Alleen als je later zelf automatische koersen aanzet, vraagt de app koersen op bij koersdiensten (zonder aantallen of bedragen). Wie dit apparaat kan ontgrendelen, kan je gegevens bekijken. De hostingpartij ziet dat de pagina bezocht wordt, niet je gegevens.'),
     installHint(app),
     h('div', { class: 'row' },
-      button('Kies je DEGIRO-bestand', () => app.go('import'), 'primary'),
+      button('Kies je bestanden', () => app.go('import'), 'primary'),
       button('Bekijk voorbeeld', () => app.startDemo()),
       button('Back-up terugzetten', () => app.go('restore'), 'link')),
-    h('details', null, h('summary', null, 'Zo haal je het bestand op'), steps()),
+    h('details', null, h('summary', null, 'Zo haal je de bestanden op'), steps()),
   ]
 }
 
-async function read(app, file) {
-  app.ui.pending = null
-  app.ui.messages = {}
-  try {
-    if (file.size > MAX_BYTES) throw new ImportError('te_groot', 'Het bestand is groter dan 10 MB.')
-    const result = importAccount(new TextDecoder('utf-8').decode(await file.arrayBuffer()))
-    const imported = makeImport(result, new Date().toISOString())
-    if (!imported.activities.length) throw new ImportError('leeg', 'In dit bestand staan geen aankopen, verkopen of dividenden. Kies als begindatum een dag vóór je eerste storting.')
-    app.ui.pending = imported
-    app.announce('Bestand gelezen. Controleer en bewaar.')
-    app.go('import')
-  } catch (e) {
-    const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Is het het Rekeningoverzicht als CSV?'
-    app.say('import', text + (app.data.import ? ' Je oude gegevens zijn niet veranderd.' : ''), true)
+async function read(app, files) {
+  if (app.ui.reading) return
+  app.ui.reading = true
+  app.ui.pending = []
+  app.say('import', 'Bezig met lezen…')
+  const failed = []
+  let n = 0
+  for (const file of files) {
+    try {
+      const parsed = await readFile(new Uint8Array(await file.arrayBuffer()), new Date().toISOString())
+      app.ui.pending.push({ ...parsed, key: ++n, file: file.name, target: null, label: '' })
+    } catch (e) {
+      const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Kies het Rekeningoverzicht van DEGIRO (CSV) of de rapportage van Auréus (PDF).'
+      failed.push(`${file.name}: ${text}`)
+    }
   }
+  app.ui.reading = false
+  app.ui.failed = failed
+  app.ui.messages = {}
+  app.announce(app.ui.pending.length ? 'Gelezen. Controleer en bewaar.' : failed.join(' '))
+  app.go('import')
 }
 
-async function keep(app) {
-  const next = app.ui.pending, old = app.data.import
-  const reasons = lessCoverage(old, next)
-  if (reasons.length && !confirm(`${reasons.join(' ')}\nWeet je zeker dat je je oude gegevens wilt vervangen?`)) return
-  if (!await app.save(applyImport(app.data, next))) return
-  app.ui.pending = null
-  if (!old && !app.demo) {
+const targetOf = (app, p) => p.target ?? suggestTarget(app.data.sources, p)
+const drop = (app, p) => { app.ui.pending = app.ui.pending.filter(x => x !== p) }
+
+async function keep(app, p) {
+  const target = targetOf(app, p), old = app.data.sources.find(s => s.id === target)
+  if (p.kind === 'degiro' && old) {
+    const reasons = lessCoverage(old.import, p.data)
+    if (reasons.length && !confirm(`${reasons.join(' ')}\nWeet je zeker dat je je oude gegevens wilt vervangen?`)) return
+  }
+  const first = !app.data.sources.length
+  const added = addFile(app.data, p, target, p.label)
+  if (added.error) return app.say('import', added.error, true)
+  if (!await app.save(added.data)) return
+  drop(app, p)
+  if (first && !app.demo) {
     const kept = await navigator.storage?.persist?.().catch(() => false)
     app.ui.persistNote = kept
       ? 'Je browser bewaart je gegevens blijvend.'
       : 'Je browser mag de gegevens opruimen, bijvoorbeeld bij weinig ruimte. Maak daarom een back-up.'
   }
-  app.go('overview')
+  app.autoQuotes?.()
+  if (!app.ui.pending.length) return app.go('overview')
+  app.say('import', 'Bewaard. Controleer het volgende bestand.')
 }
 
-function preview(app) {
-  const p = app.ui.pending
-  const count = type => p.activities.filter(a => a.type === type).length
-  const reasons = lessCoverage(app.data.import, p)
-  const issues = issueSummary(p.issues)
-  return card('Dit staat in het bestand',
-    h('ul', { class: 'facts' },
-      h('li', null, `Periode: ${date(p.first)} tot en met ${date(p.last)}`),
-      h('li', null, `${count('BUY') + count('SELL')} aankopen en verkopen`),
-      h('li', null, `${count('DIVIDEND')} keer dividend`),
-      h('li', null, `${heldPositions({ ...app.data, import: p }, app.today()).length} fondsen of aandelen in bezit`)),
+function degiroFacts(app, p) {
+  const count = type => p.data.activities.filter(a => a.type === type).length
+  return [
+    h('li', null, `Periode: ${date(p.data.first)} tot en met ${date(p.data.last)}`),
+    h('li', null, `${count('BUY') + count('SELL')} aankopen en verkopen`),
+    h('li', null, `${count('DIVIDEND')} keer dividend`),
+    h('li', null, `${heldPositions({ sources: [{ kind: 'degiro', import: p.data }] }, app.today()).length} fondsen of aandelen in bezit`),
+  ]
+}
+
+function aureusFacts(app, p) {
+  const d = p.data, last = [...aureusPoints(d)].at(-1)
+  return [
+    h('li', null, `Rekening eindigend op ${d.account || 'onbekend'}, rapport van ${date(d.asOf)}`),
+    last && h('li', null, `Waarde ${app.money(last[1])} op ${date(last[0])}, inclusief geld op de rekening`),
+    h('li', null, `${d.positions.filter(x => !x.cash).length} posities, inhoud van ${d.contents.length} fondsen`),
+    h('li', null, `Historie: ${d.years.length} ${d.years.length === 1 ? 'jaar' : 'jaren'} en ${d.months.length} ${d.months.length === 1 ? 'maand' : 'maanden'}`),
+  ]
+}
+
+function preview(app, p) {
+  const same = app.data.sources.filter(s => s.kind === p.kind), target = targetOf(app, p)
+  const old = same.find(s => s.id === target)
+  const reasons = p.kind === 'degiro' && old ? lessCoverage(old.import, p.data) : []
+  const conflict = p.kind === 'aureus' && old ? mergeAureus(old, { ...p.data, id: old.id, name: old.name }).error : null
+  const issues = p.kind === 'degiro' ? issueSummary(p.data.issues) : p.data.issues.map(i => ({ serious: i.severity === 'blokkerend', text: i.message, count: 1, details: [] }))
+  const id = `import-${p.key}`
+  return card(`${KIND_NAMES[p.kind]}: ${p.file}`,
+    h('ul', { class: 'facts' }, p.kind === 'degiro' ? degiroFacts(app, p) : aureusFacts(app, p)),
     issues.length ? [h('h3', null, 'Let op'), h('ul', null, issues.map(i => h('li', { class: i.serious ? 'bad' : '' },
-      `${i.text} (${i.count}×)`, h('details', null, h('summary', null, 'Details'), i.details.map(d => h('p', { class: 'hint' }, d))))))] : h('p', null, 'Alles is goed gelezen.'),
+      `${i.text}${i.details.length ? ` (${i.count}×)` : ''}`, i.details.length > 0 && h('details', null, h('summary', null, 'Details'), i.details.map(d => h('p', { class: 'hint' }, d))))))] : h('p', null, 'Alles is goed gelezen.'),
     issues.some(i => i.serious) && h('p', { class: 'msg bad' }, 'Door de ernstige meldingen kunnen waarde en rendement niet worden berekend.'),
+    h('div', { class: 'field' }, h('label', { for: id }, 'Welke rekening is dit?'),
+      h('select', { id, value: target, onchange: e => { p.target = e.target.value; app.go('import') } },
+        same.map(s => h('option', { value: s.id }, `Bijwerken: ${s.name}`)),
+        h('option', { value: '' }, 'Nieuwe rekening'))),
+    !old && h('div', { class: 'field' }, h('label', { for: id + '-name' }, 'Naam van deze rekening'),
+      h('input', { id: id + '-name', maxlength: 40, value: p.label, placeholder: defaultName(app.data.sources, p), oninput: e => { p.label = e.target.value } })),
     reasons.length > 0 && h('p', { class: 'msg bad' }, `${reasons.join(' ')} Weet je zeker dat dit het goede bestand is?`),
+    conflict && h('p', { class: 'msg bad' }, conflict),
     h('div', { class: 'row' },
-      button('Bewaren', () => keep(app), 'primary'),
-      button('Annuleren', () => { app.ui.pending = null; app.go('import') })))
+      button('Bewaren', () => keep(app, p), 'primary', { disabled: !!conflict }),
+      button('Annuleren', () => { drop(app, p); app.go('import') })))
 }
 
 export function importScreen(app) {
   if (app.demo) return card('Eigen bestand kiezen', h('p', null, 'Stop eerst het voorbeeld.'), button('Stop voorbeeld en ga verder', () => app.leaveDemo('import'), 'primary'))
-  const drop = h('div', {
+  const zone = h('div', {
     class: 'drop',
-    ondragover: e => { e.preventDefault(); drop.classList.add('over') },
-    ondragleave: () => drop.classList.remove('over'),
-    ondrop: e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(app, f) },
-  }, filePicker(app, 'degiro-file', 'Kies je DEGIRO-bestand (CSV)', ACCEPT, f => read(app, f)),
-    h('p', { class: 'hint wide-only' }, 'Of sleep het bestand hierheen.'))
+    ondragover: e => { e.preventDefault(); zone.classList.add('over') },
+    ondragleave: () => zone.classList.remove('over'),
+    ondrop: e => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) read(app, [...e.dataTransfer.files]) },
+  }, filePicker(app, 'import-file', 'Kies je bestanden (CSV of PDF, meer tegelijk mag)', ACCEPT, files => read(app, files), true),
+    h('p', { class: 'hint wide-only' }, 'Of sleep de bestanden hierheen.'))
+  const pending = app.ui.pending ?? []
   return [
-    h('h1', null, 'Bestand inlezen'),
-    app.ui.pending ? preview(app) : [
-      card('Zo haal je het bestand op', steps()),
-      drop,
-    ],
+    h('h1', null, 'Bestanden inlezen'),
+    (app.ui.failed ?? []).map(t => h('p', { class: 'msg bad' }, t + (app.data.sources.length ? ' Je oude gegevens zijn niet veranderd.' : ''))),
+    pending.length ? pending.map(p => preview(app, p)) : [card('Zo haal je de bestanden op', steps()), zone],
     message(app, 'import'),
-    button('Terug', () => app.go('overview'), 'link'),
+    button('Terug', () => { app.ui.pending = app.ui.failed = null; app.go('overview') }, 'link'),
   ]
 }

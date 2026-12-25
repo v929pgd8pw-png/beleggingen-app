@@ -8,10 +8,13 @@ const FILES = [
   'src/app/version.js', 'src/app/main.js', 'src/app/dom.js', 'src/app/ui.js', 'src/app/chart.js', 'src/app/format.js',
   'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js',
   'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
-  'src/app/screens/projection.js', 'src/app/screens/more.js',
+  'src/app/screens/projection.js', 'src/app/screens/more.js', 'src/app/screens/compare.js',
+  'src/app/screens/accounts.js', 'src/app/screens/companies.js', 'src/app/screens/prices.js', 'src/app/accounts.js',
+  'src/prices/alphavantage.js', 'src/prices/fx.js', 'src/prices/symbols.js', 'src/prices/update.js',
+  'src/storage/upgrade.js',
   'src/storage/db.js', 'src/storage/validate.js', 'src/storage/backup.js',
-  'src/import/csv.js', 'src/import/degiro.js',
-  'src/engine/allocation.js', 'src/engine/benchmark.js', 'src/engine/positions.js', 'src/engine/returns.js', 'src/engine/snapshot.js',
+  'src/import/csv.js', 'src/import/degiro.js', 'src/import/pdf.js', 'src/import/aureus.js',
+  'src/engine/allocation.js', 'src/engine/benchmark.js', 'src/engine/companies.js', 'src/engine/portfolio.js', 'src/engine/positions.js', 'src/engine/returns.js', 'src/engine/snapshot.js',
 ]
 
 self.addEventListener('install', event => {

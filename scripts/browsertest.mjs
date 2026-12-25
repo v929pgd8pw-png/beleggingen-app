@@ -10,6 +10,8 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { serve } from './serve.mjs'
 import { demoCsv, DEMO_FUNDS } from '../src/app/demo.js'
+import { aureusReport } from '../tests/fixtures/aureus.mjs'
+import { MONTHS, monthEnd } from '../src/engine/portfolio.js'
 import { localDate, isinCheckDigit } from '../src/app/format.js'
 
 const shots = process.argv[2]
@@ -53,6 +55,12 @@ function onEvent({ method, params, sessionId }) {
   if (method === 'Runtime.exceptionThrown') problems.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text)
   if (method === 'Runtime.consoleAPICalled') problems.push('console: ' + params.args.map(a => a.value ?? a.description).join(' '))
   if (method === 'Log.entryAdded' && ['error', 'warning'].includes(params.entry.level)) problems.push(`log: ${params.entry.text} ${params.entry.url ?? ''}`)
+  if (method === 'Fetch.requestPaused') {
+    send('Fetch.fulfillRequest', {
+      requestId: params.requestId, responseCode: 200, body: Buffer.from(JSON.stringify(stub(new URL(params.request.url)))).toString('base64'),
+      responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'application/json' }],
+    }, sessionId).catch(() => {})
+  }
   if (method === 'Page.javascriptDialogOpening') {
     dialogs.push(params.message)
     send('Page.handleJavaScriptDialog', { accept: true }, sessionId)
@@ -76,6 +84,8 @@ async function connect() {
   const page = targetInfos.find(t => t.type === 'page')
   session = (await send('Target.attachToTarget', { targetId: page.targetId, flatten: true }, undefined)).sessionId
   for (const d of ['Page', 'Runtime', 'Network', 'Log', 'DOM']) await send(d + '.enable')
+  // de koersdiensten worden in de browser zelf beantwoord; echte verzoeken kunnen niet (geen DNS)
+  await send('Fetch.enable', { patterns: SERVICES.map(host => ({ urlPattern: `https://${host}/*` })) })
   await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, undefined)
   await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads }, undefined)
@@ -103,11 +113,21 @@ async function type(label, value) {
   await until(`!!(${find})`, 'veld ' + label)
   await js(`(() => { const el = ${find}; el.value = ${q(value)}; el.dispatchEvent(new Event(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', { bubbles: true })) })()`)
 }
-async function upload(selector, file) {
+async function upload(selector, ...files) {
   await until(`!!document.querySelector(${q(selector)})`, selector)
   const { result } = await send('Runtime.evaluate', { expression: `document.querySelector(${q(selector)})` })
-  await send('DOM.setFileInputFiles', { files: [file], objectId: result.objectId })
+  await send('DOM.setFileInputFiles', { files, objectId: result.objectId })
 }
+/** Invullen en verlaten: zo bewaart de projectie een veld. */
+async function commit(label, value) {
+  await type(label, value)
+  await js(`[...document.querySelectorAll('label')].find(l => l.textContent.trim().startsWith(${q(label)})).control.dispatchEvent(new Event('change', { bubbles: true }))`)
+}
+async function slide(id, value) {
+  await js(`(() => { const el = document.getElementById(${q(id)}); el.value = ${q(value)}; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })) })()`)
+}
+const calculated = () => until('!!document.querySelector("#pro-result .big") && !document.querySelector("#pro-result.busy")', 'uitkomst')
+const hero = () => js('document.querySelector("#pro-result").innerText')
 const reload = async () => { await send('Page.reload'); await sleep(300); await until('document.querySelector("#app h1") !== null', 'herladen') }
 
 async function widths(name) {
@@ -124,11 +144,33 @@ async function widths(name) {
       .filter(e => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map(e => e.outerHTML.slice(0, 80))`)
     assert.deepEqual(small, [], `${name}: te kleine knoppen bij ${width}px`)
     if (shots) {
-      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: false })
+      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer)/.test(name) })
       writeFileSync(path.join(shots, `${name}-${width}.png`), Buffer.from(data, 'base64'))
     }
   }
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true })
+}
+
+// ---- verzonnen koersdiensten ----
+const SERVICES = ['www.alphavantage.co', 'api.twelvedata.com', 'api.frankfurter.dev']
+const KEY = 'PROEFSLEUTEL123'
+const PRICES = [88, 33, 55]
+function weeks(close) {
+  const rows = {}
+  for (let i = 0; i < 260; i++) {
+    const day = new Date(Date.now() - i * 6048e5).toISOString().slice(0, 10), v = typeof close === 'function' ? close(260 - i) : close
+    rows[day] = { '4. close': v.toFixed(4), '5. adjusted close': v.toFixed(4), '7. dividend amount': '0.0000' }
+  }
+  return rows
+}
+function stub(u) {
+  if (u.hostname === 'api.twelvedata.com') {
+    const i = DEMO_FUNDS.findIndex(f => f.isin === u.searchParams.get('symbol'))
+    return { data: i < 0 ? [] : [{ symbol: `DEMO${i}`, instrument_name: DEMO_FUNDS[i].name, mic_code: 'XETR', currency: 'EUR', instrument_type: 'ETF' }] }
+  }
+  if (u.hostname === 'api.frankfurter.dev') return { base: 'EUR', rates: {} }
+  const symbol = u.searchParams.get('symbol')
+  return { 'Meta Data': { '2. Symbol': symbol }, 'Weekly Adjusted Time Series': weeks(symbol === 'VWCE.DEX' ? i => 100 + i * 0.2 : PRICES[Number(symbol[4])]) }
 }
 
 const done = []
@@ -139,13 +181,27 @@ writeFileSync(csvFile, demoCsv(today))
 const EVIL = '<img src=x onerror=alert(1)><script>alert(2)</script>'
 writeFileSync(evilFile, demoCsv(today).replaceAll(DEMO_FUNDS[0].name, EVIL))
 writeFileSync(wrongFile, 'dit,is,geen,export\n1,2,3,4')
+/** Verzonnen Auréus-rapport over de vorige maand. */
+function recentReport() {
+  const now = new Date(), previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+  const year = previous.getUTCFullYear(), month = previous.getUTCMonth(), end = monthEnd(previous.toISOString().slice(0, 7))
+  return aureusReport({
+    asOf: `${Number(end.slice(8))} ${MONTHS[month]} ${year}`, periodStart: `01 januari ${year}`, axis: [`jan-${year - 2}`, `mrt-${year}`],
+    edit: d => {
+      d.months = [[`${year} ${MONTHS[month]}`, 10000, 500, 200, -175.25, 10124.75, -1.73, -1.73]]
+      d.years = d.years.map((r, i) => [String(year - 2 + i), ...r.slice(1)])
+    },
+  })
+}
+const pdfFile = path.join(tmp, 'verzonnen-rapport.pdf')
+writeFileSync(pdfFile, recentReport())
 const newFund = 'XFDEMONIEU0' + isinCheckDigit('XFDEMONIEU0')
 
 try {
   await connect()
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true })
   await send('Page.navigate', { url: origin + '/' })
-  await see('Je gegevens blijven op dit apparaat')
+  await see('Je bestanden blijven op dit apparaat')
   await until('navigator.serviceWorker.controller !== null', 'service worker')
   await widths('welkom')
   assert.ok(!(await text()).includes('beginscherm'), 'geen installatiehint op een computer')
@@ -161,7 +217,10 @@ try {
 
   await click('Bekijk voorbeeld')
   await see('Voorbeeld met verzonnen gegevens')
-  await see('Rendement per jaar')
+  await see('Rendement op je inleg per jaar')
+  await see('Per rekening')
+  await see('Auréus (voorbeeld)')
+  await see('Peildatum per rekening verschilt')
   await widths('voorbeeld-overzicht')
   for (const [tab, expect] of [['Historie', 'Dividend per jaar'], ['Mijn verdeling', 'Volgende aankoop volgens jouw verdeling'], ['Projectie', 'Een rekenvoorbeeld'], ['Meer', 'Privacy']]) {
     await click(tab)
@@ -169,18 +228,95 @@ try {
     await widths('voorbeeld-' + tab.replace(' ', '-'))
   }
   await click('Mijn verdeling')
+  await click('Bedrijven')
+  await see('Voorbeeld Chips NV')
+  await see('Niet te herleiden tot een bedrijf')
+  await widths('voorbeeld-bedrijven')
+  await type('Naam van het bedrijf', 'proefpharma')
+  await until(`document.querySelectorAll('ul.companies > li').length === 1`, 'zoeken')
+  await click('Verdeling')
+  await click('Historie')
+  await see('Volgens Auréus')
+  await see('De benchmarkkoersen zijn nog niet geladen.')
+  await click('Projectie')
+  await calculated()
+  await see('Middelste uitkomst na 10 jaar')
+  await see('rendement op je inleg sinds start, historisch')
+  await see('P75')
+  await see('Kans onder start + inleg')
+  await widths('projectie-mc')
+  const first = await hero()
+  await click('Opnieuw simuleren')
+  await see('reeks 2')
+  await calculated()
+  assert.notEqual(await hero(), first, 'nieuwe reeks geeft andere uitkomst')
+  await click('30 jaar')
+  await see('na 30 jaar')
+  await calculated()
+  await click("Vaste scenario's")
+  await see('Basisscenario na 30 jaar')
+  await see('Hoog · ')
+  await click('4%')
+  await see('Bij 4,00% per jaar (eigen aanname)')
+  await click('7%')
+  await see('Bij 7,00% per jaar (eigen aanname)')
+  await slide('f-pro-rate', '5.5')
+  await see('Bij 5,50% per jaar (eigen aanname)')
+  await click('Herstel')
+  await see('rendement op je inleg sinds start, historisch')
+  await slide('f-pro-margin', '2.5')
+  await see('± 2,5 procentpunt')
+  await click('Belastinginstellingen')
+  await click('Inflatie en inleg')
+  await commit('Fondskosten per jaar', '0,25')
+  await see('Fondskosten (0,25% per jaar)')
+  await commit('Fondskosten per jaar', '9')
+  await see('hooguit 5')
+  assert.equal(await js(`document.getElementById('f-pro-ter').value`), '9', 'geweigerde invoer blijft staan met melding')
+  await commit('Inleg per maand', '1.000')
+  await see('onduidelijk')
+  await commit('Inleg per maand', '1000')
+  await see('€ 360.000')
+  await commit('Beginbedrag', '150000')
+  await see('€ 150.000')
+  const taxed = await js('document.querySelector("#pro-net").innerText')
+  await click('Ja')
+  await until(`document.getElementById('partner-1')?.getAttribute('aria-pressed') === 'true'`, 'partner')
+  assert.notEqual(await js('document.querySelector("#pro-net").innerText'), taxed, 'partner verandert de belasting')
+  await js('document.getElementById("pro-box3").click()')
+  await see('Netto na 30 jaar, in koopkracht van nu')
+  await js('document.getElementById("pro-real").click()')
+  await see('Netto na 30 jaar, zonder belasting en inflatie')
+  await js('document.getElementById("pro-box3").click()')
+  await see('Netto na 30 jaar, na belasting')
+  await js('document.getElementById("pro-real").click()')
+  await see('na belasting, in koopkracht van nu')
+  assert.ok(await js('document.querySelector("details[open]") !== null'), 'uitklappers blijven open')
+  await widths('projectie-vast-open')
+  await click('Monte Carlo')
+  await see('Schommeling (volatiliteit)')
+  await calculated()
+  await click('Schommeling (volatiliteit)')
+  await slide('f-pro-sigma', '25')
+  await see('25,00%')
+  await calculated()
+  await widths('projectie-mc-open')
+  assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
+  step('projectie: looptijd, methode, rendement, volatiliteit, kosten, belasting en inflatie')
+
+  await click('Mijn verdeling')
   await click('Verdeling aanpassen') // half ingevuld laten staan: mag niet meegaan naar eigen gegevens
   await see('Maak je groepen')
   assert.equal(await js(`document.querySelectorAll('a.lookup').length`), 0, 'geen opzoeklink bij verzonnen fondsen')
   await click('Stop voorbeeld')
-  await see('Kies je DEGIRO-bestand')
-  step('voorbeeld laat niets achter')
+  await see('Kies je bestanden')
+  step('voorbeeld met DEGIRO en Auréus laat niets achter')
 
-  await click('Kies je DEGIRO-bestand')
-  await upload('#degiro-file', wrongFile)
+  await click('Kies je bestanden')
+  await upload('#import-file', wrongFile)
   await see('geen DEGIRO-Rekeningoverzicht')
-  await upload('#degiro-file', csvFile)
-  await see('Dit staat in het bestand')
+  await upload('#import-file', csvFile)
+  await see('DEGIRO: verzonnen.csv')
   await widths('import-controle')
   await click('Bewaren')
   await see('Wat je hebt')
@@ -190,6 +326,10 @@ try {
   assert.ok(shown.includes('Waarde: nog niet bekend'), 'oude waarde mag niet als stand van nu verschijnen')
   await click('Projectie')
   assert.equal(await js(`document.getElementById('f-pro-start').value`), '', 'geen verouderd beginbedrag')
+  await see('Vul een beginbedrag in')
+  await widths('projectie-leeg')
+  await click('20 jaar')
+  await until(`document.getElementById('term-20')?.getAttribute('aria-pressed') === 'true'`, 'looptijd')
   await click('Mijn verdeling')
   await see('Verdeling instellen')
   assert.ok(!(await text()).includes('Maak je groepen'), 'groepen uit het voorbeeld mogen niet meekomen')
@@ -272,6 +412,8 @@ try {
   step('groepen, fonds toevoegen, percentages en volgende aankoop')
 
   await reload()
+  await click('Projectie')
+  assert.equal(await js(`document.getElementById('term-20').getAttribute('aria-pressed')`), 'true', 'instelling bewaard')
   await click('Mijn verdeling')
   await see('Volgende aankoop volgens jouw verdeling')
   await click('Overzicht')
@@ -311,7 +453,7 @@ try {
   await see('Typ WIS om te bevestigen.')
   await type('Typ WIS', 'WIS')
   await click('Alles wissen')
-  await see('Kies je DEGIRO-bestand')
+  await see('Kies je bestanden')
   step('alles wissen')
 
   await click('Back-up terugzetten')
@@ -330,9 +472,9 @@ try {
   step('back-up terugzetten')
 
   await click('Meer')
-  await click('Nieuw bestand inlezen')
-  await upload('#degiro-file', evilFile)
-  await see('Dit staat in het bestand')
+  await click('Bestanden inlezen')
+  await upload('#import-file', evilFile)
+  await see('DEGIRO: kwaad.csv')
   await click('Bewaren')
   await see(EVIL)
   assert.equal(await js('document.querySelectorAll("#app img, #app script").length'), 0)
@@ -350,6 +492,102 @@ try {
   await widths('donker-verborgen')
   step('bedragen verbergen en donker thema')
 
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
+  await click('Meer')
+  await js('document.querySelector("#hide").click()')
+  await until('document.querySelector("#hide")?.checked === false', 'vinkje uit')
+  await type('Typ WIS', 'WIS')
+  await click('Alles wissen')
+  await see('Kies je bestanden')
+  await click('Kies je bestanden')
+  await upload('#import-file', csvFile, pdfFile)
+  await see('DEGIRO: verzonnen.csv')
+  await see('Auréus: verzonnen-rapport.pdf')
+  await widths('twee-bestanden')
+  await click('Bewaren')
+  await see('Bewaard. Controleer het volgende bestand.')
+  await click('Bewaren')
+  await see('Per rekening')
+  await see('zonder DEGIRO')
+  await see('Datums van stortingen')
+  await widths('twee-rekeningen-zonder-koersen')
+  assert.ok(!/NaN|undefined|null|Infinity|99999999|Testpersoon/.test(await text()))
+  step('CSV en PDF tegelijk ingelezen; totaal zonder actuele waarde niet als volledig')
+
+  assert.deepEqual(requests.filter(r => SERVICES.some(h => r.url.includes(h))), [], 'niets opgevraagd zonder sleutel')
+  await click('Koersen ophalen')
+  await see('Vraag een gratis sleutel aan')
+  assert.equal(await js(`document.getElementById('f-quotes-key').type`), 'password')
+  await widths('koersen-zonder-sleutel')
+  await type('Je sleutel', KEY)
+  await click('Sleutel bewaren en koersen ophalen')
+  await see('Bezig')
+  await widths('koersen-bezig')
+  for (let i = 0; i < 1500 && !(await text()).includes('Vergelijkingsindex'); i++) await sleep(100)
+  await see('Vergelijkingsindex')
+  await see('De koersen tellen pas mee nadat je dit bevestigt.')
+  assert.ok(!(await js('document.documentElement.outerHTML')).includes(KEY), 'sleutel in de pagina')
+  await widths('koersen-kiezen')
+  await click('Overzicht')
+  await see('zonder DEGIRO')
+  await click('Meer')
+  await click('Koersen')
+  for (const f of DEMO_FUNDS) {
+    await click(`Bevestig symbool van ${f.name}`)
+    await until(`![...document.querySelectorAll('button')].some(b => b.getAttribute('aria-label') === ${q('Bevestig symbool van ' + f.name)})`, 'bevestigd')
+  }
+  await click('Overzicht')
+  await see('Totaal van je beleggingen')
+  await see('Peildatum per rekening verschilt')
+  await widths('twee-rekeningen')
+  step('koersen met eigen sleutel, pas na bevestiging meegeteld')
+
+  await click('Datums invullen')
+  await widths('datums')
+  const year = Number(await js(`document.querySelector('input[type=date]').min.slice(0, 4)`))
+  await type(`Datum van storting ${year}`, `${year}-03-15`)
+  await click('Bewaar datum')
+  await see('Datum bewaard.')
+  await widths('datums-ingevuld')
+  await click('Historie')
+  await see('Volgens Auréus')
+  await see('Zelfde stortingen in VWCE')
+  await click('Per maand')
+  await widths('vergelijking-samen')
+  assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
+  await click('Mijn verdeling')
+  await click('Bedrijven')
+  await see('Voorbeeld Chips')
+  await widths('bedrijven')
+  await click('Verdeling')
+  await click('Verdeling instellen')
+  await click('Elke positie een eigen groep')
+  await click('Verdeel gelijk')
+  await click('Verdeling bewaren')
+  await type('Bedrag dat je wilt beleggen', '1000')
+  await click('Bereken')
+  await see('niet als aankoop voorgesteld')
+  await see('alleen fondsen van je vermogensbeheerder')
+  await widths('aankoop-samen')
+  await click('Meer')
+  await see('Rekeningen')
+  await widths('meer-rekeningen')
+  step('datums, vergelijking, bedrijven, verdeling en rekeningbeheer')
+
+  const calls = requests.filter(r => SERVICES.some(h => r.url.startsWith(`https://${h}/`)))
+  const allowed = { 'www.alphavantage.co': 'apikey,function,symbol', 'api.twelvedata.com': 'symbol' }
+  for (const { url, method, body } of calls) {
+    const u = new URL(url), params = [...u.searchParams].filter(([k]) => k !== 'apikey')
+    assert.ok(method === 'GET' && !body, url)
+    assert.equal([...u.searchParams.keys()].sort().join(), allowed[u.hostname], u.hostname)
+    for (const [k, v] of params) assert.ok(k === 'function' ? v === 'TIME_SERIES_WEEKLY_ADJUSTED' : /^(XFDEMO[A-Z0-9]{6}|DEMO\d\.DEX|VWCE\.DEX)$/.test(v), `${k}=${v}`)
+  }
+  assert.equal(calls.filter(r => r.url.includes('alphavantage')).length, 4)
+  await reload()
+  await sleep(1500)
+  assert.equal(requests.filter(r => SERVICES.some(h => r.url.startsWith(`https://${h}/`))).length, calls.length, 'hooguit een keer per dag')
+  step(`koersdiensten: ${calls.length} verzoeken, zonder aantallen, bedragen of namen; niet nog eens op dezelfde dag`)
+
   const override = { 'src/app/version.js': "self.APP_VERSION = '9.9.9-test'\n" }
   await stopServer()
   server = await serve(port, (method, url) => served.push(`${method} ${url}`), override)
@@ -358,20 +596,20 @@ try {
   assert.ok((await text()).includes('Versie 0.'), 'niet vanzelf bijgewerkt')
   await click('Nu bijwerken')
   await see('Versie 9.9.9-test')
-  await see('Wat je hebt')
+  await see('Per rekening')
   step('nieuwe versie pas na een tik, gegevens blijven')
 
   assert.equal(await js('location.pathname + location.search + location.hash'), '/')
   assert.equal(await js('document.title'), 'Mijn beleggingen')
   const cached = await js(`caches.keys().then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.keys())))).then(l => l.flat().map(r => r.url))`)
   assert.ok(cached.length > 20 && cached.every(u => u.startsWith(origin) && !u.includes('?')), 'cache bevat iets anders dan de app')
-  const foreign = requests.filter(r => !r.url.startsWith(origin + '/') && !/^(data|blob|about|chrome|edge):/.test(r.url) && !r.url.startsWith('blob:'))
+  const foreign = requests.filter(r => !r.url.startsWith(origin + '/') && !/^(data|blob|about|chrome|edge):/.test(r.url) && !SERVICES.some(h => r.url.startsWith(`https://${h}/`)))
   assert.deepEqual(foreign, [])
-  assert.deepEqual(requests.filter(r => r.method !== 'GET' || r.body || r.url.includes('?')), [])
+  assert.deepEqual(requests.filter(r => r.url.startsWith(origin) && (r.method !== 'GET' || r.body || r.url.includes('?'))), [])
   assert.ok(served.every(s => /^GET \/[\w./-]*$/.test(s)), served.join('\n'))
   // de offline herlaad-stap mag geen fouten geven; alles hierboven ook niet
   assert.deepEqual(problems, [])
-  step(`alleen eigen GET-verzoeken (${requests.length} in de browser, ${served.length} bij de server), geen console- of CSP-fouten`)
+  step(`verder alleen eigen GET-verzoeken (${requests.length} in de browser, ${served.length} bij de server), geen console- of CSP-fouten`)
   console.log(`\n${done.length} stappen geslaagd in ${path.basename(exe)}.`)
 } catch (e) {
   console.error('\nMISLUKT:', e.message)

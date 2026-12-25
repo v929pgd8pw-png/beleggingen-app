@@ -2,7 +2,8 @@
  * Posities (gemiddelde kostprijs, aankoopkosten inbegrepen), koersen en waarderingspunten.
  * Aantallen worden intern in miljoensten gerekend, zodat een volledig verkochte positie exact weg is.
  */
-export const MAX_AGE_DAYS = 7
+/** Zo oud mag een koers zijn voor een exacte waardering: ook rond feestdagen is er dan een koers. */
+export const MAX_AGE_DAYS = 10
 export const dayNumber = iso => Date.parse(iso.slice(0, 10) + 'T00:00:00Z') / 864e5
 const UNIT = 1e6
 

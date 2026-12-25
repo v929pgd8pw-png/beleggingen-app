@@ -324,5 +324,5 @@ export function sparseReturns(valuations, flows, blocked = null) {
     prevEnd = to
     return ok ? m : { ...m, value: null }
   })
-  return { twr: { periods: per, years, months, vol: volatility(months), warnings: index.warnings, suspicious: index.suspicious }, mwr }
+  return { twr: { periods: per, years, months, vol: volatility(months), warnings: index.warnings, suspicious: index.suspicious }, mwr, index }
 }

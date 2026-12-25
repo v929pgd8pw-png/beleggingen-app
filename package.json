@@ -7,5 +7,10 @@
     "build": "node scripts/build.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
 }

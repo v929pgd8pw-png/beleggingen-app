@@ -24,7 +24,8 @@ export const message = (app, key) => {
   const m = app.ui.messages[key]
   return m ? h('p', { class: m.bad ? 'msg bad' : 'msg' }, m.text) : null
 }
-export function filePicker(app, id, label, accept, onfile) {
+/** multiple = true: onfile krijgt de lijst met bestanden. */
+export function filePicker(app, id, label, accept, onfile, multiple = false) {
   return h('div', { class: 'field' }, h('label', { for: id }, label),
-    h('input', { id, type: 'file', accept, onchange: e => { const f = e.target.files[0]; if (f) onfile(f) } }))
+    h('input', { id, type: 'file', accept, multiple, onchange: e => { const f = [...e.target.files]; if (f.length) onfile(multiple ? f : f[0]) } }))
 }

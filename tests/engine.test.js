@@ -30,8 +30,8 @@ test('exact of geschat', () => {
   const plain = valuations(acts)
   assert.deepEqual(plain.map(p => [p.value, p.exact]), [[10, true], [30, false]])
   const dated = d => valuations(acts, [price(d, 12)]).at(-1)
-  assert.deepEqual([dated('2024-01-13').value, dated('2024-01-13').exact], [32, true]) // precies 7 dagen
-  assert.equal(dated('2024-01-12').exact, false)
+  assert.deepEqual([dated('2024-01-10').value, dated('2024-01-10').exact], [32, true]) // precies 10 dagen
+  assert.equal(dated('2024-01-09').exact, false)
   const total = valuations(acts, [], [{ date: '2024-01-20', value: 99 }]).at(-1)
   assert.deepEqual([total.value, total.exact], [99, true])
   // vreemde valuta zonder koers naar euro is onbruikbaar
@@ -104,7 +104,7 @@ test('momentopname: vorm, schatting en blokkade', () => {
   assert.deepEqual(s.chart.map(r => r.length), [5, 5, 5])
   assert.deepEqual(s.chart.map(r => r[4]), [true, true, false])
   assert.deepEqual(s.chart.at(-1), ['2024-02-01', 50, 51, 53.15, false])
-  assert.equal(s.summary.value, null) // laatste exacte waarde is ouder dan 7 dagen
+  assert.equal(s.summary.value, null) // laatste exacte waarde is ouder dan 10 dagen
   assert.equal(s.summary.extra_fees, 3)
   assert.equal(s.summary.transaction_fees, 1)
   assert.equal(s.benchmark.status, 'niet beschikbaar')

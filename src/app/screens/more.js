@@ -2,6 +2,7 @@
 import { h, button, card } from '../dom.js'
 import { date, localDate } from '../format.js'
 import { field, form, submit, message, draft, forget, filePicker } from '../ui.js'
+import { renameSource, removeSource, KIND_NAMES } from '../accounts.js'
 import { createBackup, readBackup, readHeader, MAX_BACKUP_BYTES, MIN_PASSWORD } from '../../storage/backup.js'
 
 async function makeBackup(app) {
@@ -58,10 +59,10 @@ async function openBackup(app) {
 }
 
 async function applyRestore(app) {
-  if (app.data.import && !confirm('Je huidige gegevens worden vervangen door de back-up. Doorgaan?')) return
+  if (app.data.sources.length && !confirm('Je huidige gegevens worden vervangen door de back-up. Doorgaan?')) return
   if (!await app.save(app.ui.restore.data, { backupAt: new Date().toISOString() })) return
   navigator.storage?.persist?.().catch(() => {})
-  app.ui.restore = app.ui.editor = app.ui.pending = null
+  app.ui.restore = app.ui.editor = app.ui.pending = app.ui.failed = null
   app.ui.drafts = {}
   app.go('overview')
 }
@@ -76,7 +77,8 @@ function restoreCard(app) {
       submit('Openen')),
     data && [
       h('ul', { class: 'facts' },
-        h('li', null, data.import ? `Transacties van ${date(data.import.first)} tot en met ${date(data.import.last)}` : 'Zonder ingelezen bestand'),
+        data.sources.length ? data.sources.map(s => h('li', null, s.kind === 'degiro'
+          ? `${s.name}: transacties van ${date(s.import.first)} tot en met ${date(s.import.last)}` : `${s.name}: rapport van ${date(s.asOf)}`)) : h('li', null, 'Zonder ingelezen bestand'),
         h('li', null, `${data.totals.length} ingevulde waarden, ${data.prices.length} koersen, ${data.groups.length} groepen`)),
       button('Zet deze back-up terug', () => applyRestore(app), 'primary'),
     ],
@@ -89,6 +91,24 @@ export const restoreScreen = app => [
   button('Terug', () => app.go('overview'), 'link'),
 ]
 
+function accountsCard(app) {
+  return card('Rekeningen',
+    app.data.sources.map(s => form(async () => {
+      const name = draft(app, 'name.' + s.id, s.name).trim()
+      if (!name) return app.say('name.' + s.id, 'Vul een naam in.', true)
+      if (await app.save(renameSource(app.data, s.id, name))) {
+        forget(app, 'name.' + s.id)
+        app.say('name.' + s.id, 'Naam bewaard.')
+      }
+    },
+      field(app, 'name.' + s.id, `Naam (${KIND_NAMES[s.kind]}${s.account ? `, eindigt op ${s.account}` : ''})`, { fallback: s.name, maxlength: 40 }),
+      h('div', { class: 'row' }, submit('Bewaar naam'),
+        button('Verwijder', () => confirm(`Rekening "${s.name}" verwijderen, met de ingevulde waarden? Dit kan niet ongedaan worden gemaakt.`) && app.save(removeSource(app.data, s.id)), 'danger', { 'aria-label': `Verwijder rekening ${s.name}` })),
+      message(app, 'name.' + s.id))),
+    h('div', { class: 'row' }, button('Bestanden inlezen', () => app.go('import')), button('Waarden bijwerken', () => app.go('update')), button('Koersen', () => app.go('quotes')),
+      app.data.sources.some(s => s.kind === 'aureus') && button('Datums van stortingen', () => app.go('dates'))))
+}
+
 export function moreScreen(app) {
   const meta = app.state.meta
   if (app.ui.persisted === undefined) {
@@ -97,8 +117,8 @@ export function moreScreen(app) {
   }
   return [
     h('h1', null, 'Meer'),
-    card('Gegevens',
-      h('div', { class: 'row' }, button('Nieuw bestand inlezen', () => app.go('import')), button('Waarden bijwerken', () => app.go('update'))),
+    accountsCard(app),
+    card('Weergave',
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', id: 'hide', checked: meta.hide, onchange: e => app.saveMeta({ hide: e.target.checked }).then(() => app.go('more')) }),
         'Bedragen verbergen')),
@@ -115,14 +135,15 @@ export function moreScreen(app) {
       !app.demo && app.ui.backupFile && button('Bewaar het bestand', () => saveBackup(app), 'primary')),
     restoreCard(app),
     card('Privacy',
-      h('p', null, 'Alles wordt op dit apparaat uitgerekend en bewaard. De app stuurt niets weg en laadt alleen zijn eigen bestanden.'),
-      h('p', null, 'Uitzondering: tik je op "Zoek op bij Yahoo", dan opent de website van Yahoo. Die ziet welk fonds je opzoekt en je IP-adres, niet je aantallen of bedragen.'),
+      h('p', null, 'Je bestanden worden op dit apparaat gelezen, uitgerekend en bewaard. Zonder sleutel voor koersen stuurt de app niets weg.'),
+      h('p', null, 'Zet je automatische koersen aan, dan ziet Alpha Vantage welke fondsen je opvraagt en je IP-adres, Twelve Data de ISIN-codes en Frankfurter de valuta\'s. Nooit je aantallen, bedragen of namen; de maker ziet niets.'),
+      h('p', null, 'Tik je op "Zoek op bij Yahoo", dan opent de website van Yahoo. Die ziet welk fonds je opzoekt en je IP-adres, niet je aantallen of bedragen.'),
       h('p', null, 'Wie dit apparaat kan ontgrendelen, kan je gegevens zien. De hostingpartij ziet dat de pagina bezocht wordt, niet wat erin staat.'),
       !app.demo && app.ui.persisted !== null && h('p', null, app.ui.persisted
         ? 'Je browser bewaart de gegevens blijvend.'
         : 'Je browser mag de gegevens opruimen. Een back-up is daarom verstandig.')),
     !app.demo && card('Alles wissen',
-      h('p', null, 'Verwijdert je gegevens van dit apparaat. Maak eerst een back-up als je ze later terug wilt.'),
+      h('p', null, 'Verwijdert je gegevens en de sleutel voor koersen van dit apparaat. Maak eerst een back-up als je ze later terug wilt.'),
       form(() => {
         if (draft(app, 'wipe.word').trim().toUpperCase() !== 'WIS') return app.say('wipe', 'Typ WIS om te bevestigen.', true)
         app.wipe().catch(() => app.say('wipe', 'Wissen is niet gelukt.', true))

@@ -1,18 +1,25 @@
 # beleggingen-app
 
-Beleggingsoverzicht (PWA) dat volledig op het eigen apparaat draait. Je kiest je DEGIRO-bestand, ziet je
-rendement en historie, stelt je eigen verdeling in en ziet de volgende aankoop. Geen server met gegevens,
-geen afhankelijkheden, geen bouwstap.
+Beleggingsoverzicht (PWA) dat op het eigen apparaat draait. Je kiest je bestanden van DEGIRO (CSV) en
+Auréus (PDF), ziet het totaal en het rendement, stelt je eigen verdeling in en ziet de volgende aankoop. Geen server
+met gegevens, geen afhankelijkheden, geen bouwstap.
 
 ```
 node scripts/serve.mjs              # http://127.0.0.1:4173/
 npm test
 node scripts/browsertest.mjs [map]  # echte browser (Edge of Chrome), map voor schermafbeeldingen
 node scripts/smoke.mjs <Account.csv> [Transactions.csv]
+node scripts/sources-smoke.mjs <bestanden...>   # inlezen en combineren, alleen aantallen en ja/nee
 ```
 
-- `src/import/` leest het DEGIRO-**Rekeningoverzicht** (CSV, Nederlands, vanaf de eerste storting).
-- `src/engine/` posities, rendement, momentopname en aankoop volgens eigen streefgewichten.
+- `src/import/` leest het DEGIRO-**Rekeningoverzicht** (CSV, Nederlands, vanaf de eerste storting) en de
+  **Auréus**-rapportage (PDF). De soort volgt uit de inhoud.
+- `src/engine/` posities, rendement, momentopname en aankoop volgens eigen streefgewichten; `portfolio.js` voegt
+  rekeningen samen, `companies.js` rekent belangen per bedrijf, `benchmark.js` vergelijkt met VWCE.
+- `src/prices/` automatische weekkoersen (alleen met een eigen sleutel). Dit is de enige map die iets opvraagt.
+- Projectie (`src/app/projection.js`): vaste scenario's of Monte Carlo, netto na kosten, box 3 en inflatie. Instellingen zitten
+  in de gegevens en de back-up (schema 3: meerdere rekeningen; gegevens en back-ups van schema 1 en 2 worden omgezet). Een back-up van
+  0.6.0 kan niet in een oudere versie worden teruggezet. De belastingregels hebben een peildatum (`BOX3`); controleer die elk jaar.
 - `src/storage/` IndexedDB (met revisiecontrole) en versleutelde back-up.
 - `src/app/` interface; het versienummer staat alleen in `src/app/version.js`.
 - `_headers` de beveiligingsheaders (Cloudflare-vorm); de ontwikkelserver stuurt ze ook.
@@ -21,19 +28,34 @@ Nieuw bestand in `src/`? Zet het in de lijst in `sw.js`.
 
 ## Privacy
 
-De app heeft geen server, accounts, statistieken of externe onderdelen. De browser blokkeert verzoeken naar andere
-sites (Content-Security-Policy). Alleen wie zelf op "Zoek op bij Yahoo" tikt, laat Yahoo zien welk fonds dat is. De hostingpartij ziet wel IP-adressen en bezoektijden. Je vertrouwt erop dat de
-gepubliceerde versie bij deze broncode hoort; dat is te controleren, maar niet onmogelijk te misbruiken.
-Een beveiligingsprobleem gevonden? Meld het zonder eigen bestanden of bedragen mee te sturen.
+De app heeft geen server, accounts of statistieken. Bestanden worden op het apparaat gelezen en bewaard. Van een
+Auréus-rekening worden alleen de laatste 3 cijfers van het nummer bewaard; naam en adres niet.
+
+Zonder sleutel vraagt de app niets op bij andere sites. Wie onder Koersen een eigen sleutel bewaart, laat de app
+verzoeken doen naar precies drie diensten (ook de Content-Security-Policy staat niets anders toe):
+
+| Dienst | Krijgt |
+| --- | --- |
+| Alpha Vantage | beurssymbool, sleutel, IP-adres |
+| Twelve Data | ISIN-code, IP-adres |
+| Frankfurter | valutacode en jaar, IP-adres |
+
+Nooit aantallen, bedragen of namen. De sleutel staat los van de gegevens, zit niet in back-ups en verdwijnt bij
+"Alles wissen". De gratis dienst is alleen voor persoonlijk, niet-commercieel gebruik (25 verzoeken per dag).
+Wie op "Zoek op bij Yahoo" tikt, laat Yahoo zien welk fonds dat is. De hostingpartij ziet wel IP-adressen en
+bezoektijden. Je vertrouwt erop dat de gepubliceerde versie bij deze broncode hoort; dat is te controleren, maar niet
+onmogelijk te misbruiken. Een beveiligingsprobleem gevonden? Meld het zonder eigen bestanden of bedragen mee te sturen.
 
 ## Publiceren
 
-Hosting: Cloudflare Pages, gekoppeld aan deze repository. Productie volgt alleen de tak `main`.
+Hosting: Cloudflare Workers met alleen statische bestanden (`wrangler.jsonc`), gekoppeld aan deze repository. Er draait
+geen code op de server en logboeken staan uit. Productie volgt alleen de tak `main`.
 
-- Bouwopdracht `npm test && npm run build`, uitvoermap `dist`. Faalt een test, dan verandert er online niets.
+- Deploy command `npx wrangler deploy`; die bouwt `dist/` zelf (`build` in `wrangler.jsonc`). Optioneel als build command: `npm test`.
 - `dist/` bevat uitsluitend de app. Test precies dat pakket met `APP_ROOT=dist node scripts/browsertest.mjs`.
 - Verhoog bij elke wijziging `src/app/version.js`, anders krijgen gebruikers de nieuwe versie niet.
-- Laat Web Analytics uit en zet previews van andere takken uit.
+- Laat Web Analytics uit en zet "Enable Preview Builds" uit.
+- `wrangler` is alleen gereedschap om te publiceren; de app zelf heeft geen afhankelijkheden.
 - **Verander het webadres niet meer.** Gegevens horen bij het adres; op een nieuw adres begint iedereen leeg.
 - Proefgroep: zie `docs/proefgroep.md`.
 
@@ -41,8 +63,12 @@ De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
 
 ## Keuzes
 
-- Rendement wordt alleen getoond op exacte waarderingen (elke koers hooguit 7 dagen oud), anders leeg.
+- Rekenwerk uit het dashboard wordt tegen kopieën in `tests/reference/` gecontroleerd (Python nodig voor `npm test`).
+- Rendement wordt alleen getoond op exacte waarderingen (elke koers hooguit 10 dagen oud, ook rond feestdagen), anders leeg.
 - Kostbasis is gemiddelde kostprijs inclusief aankoopkosten.
 - Bedrijfsgebeurtenissen (split, fusie, ISIN-wijziging) worden niet verwerkt en blokkeren de cijfers.
-- Geen koersdienst: waarden en koersen vul je zelf in. Een knop opent de opzoekpagina van Yahoo Finance; de app haalt
-  zelf niets op. Yahoo staat geautomatiseerd ophalen niet toe, en een tussenserver zou kunnen zien wat iemand opzoekt.
+- Koersen: zelf invullen, of automatisch met een eigen sleutel van Alpha Vantage. Een automatisch gekozen symbool telt
+  pas na bevestiging. Koersen die meer dan 40% van je eigen transactieprijs afwijken, of die bij een splitsing horen die
+  niet in je bestand staat, worden niet gebruikt. Een eigen koers gaat altijd voor. Yahoo wordt niet automatisch bevraagd.
+- Meerdere rekeningen: een gezamenlijk cijfer alleen op datums waarop van elke rekening de waarde bekend is. Peildatums
+  worden niet gelijkgetrokken. Een Auréus-stand geldt 45 dagen als actueel.

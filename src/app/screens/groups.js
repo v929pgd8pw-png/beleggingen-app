@@ -3,7 +3,8 @@ import { h, button, card } from '../dom.js'
 import { parseAmount, validIsin, pct, num, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
 import { quoteLink, quoteHelp } from '../quotes.js'
-import { purchase, splitEvenly, fundNames, heldPositions, latestPrice, outdatedPrices, putPrice } from '../model.js'
+import { purchase, splitEvenly, fundNames, heldPositions, managedPositions, latestPrice, outdatedPrices, putPrice, blockedSources } from '../model.js'
+import { companiesView } from './companies.js'
 import { validateGroups } from '../../engine/allocation.js'
 
 const DISCLAIMER = 'Dit rekent jouw eigen percentages door. Het is geen beleggingsadvies.'
@@ -27,14 +28,14 @@ const hundredths = text => {
 /** Alle fondsen die je kunt indelen: in bezit, zelf toegevoegd of al in een groep. */
 function fundList(app, editor) {
   const names = fundNames(app.data)
-  const isins = new Set([...heldPositions(app.data, app.today()).map(p => p.isin), ...app.data.funds.map(f => f.isin), ...editor.groups.flatMap(g => g.isins)])
+  const isins = new Set([...heldPositions(app.data, app.today()).map(p => p.isin), ...managedPositions(app.data).map(p => p.isin), ...app.data.funds.map(f => f.isin), ...editor.groups.flatMap(g => g.isins)])
   return [...isins].map(isin => ({ isin, name: names.get(isin) || isin }))
 }
 
 function ownGroups(app, editor) {
   if (editor.groups.length && !confirm('Je huidige groepen worden vervangen. Doorgaan?')) return
   const names = fundNames(app.data)
-  const positions = heldPositions(app.data, app.today()).filter(p => !editor.exclude.includes(p.isin))
+  const positions = [...heldPositions(app.data, app.today()), ...managedPositions(app.data)].filter(p => !editor.exclude.includes(p.isin))
   if (positions.length > 20) return app.say('editor', 'Je hebt meer dan 20 fondsen. Maak zelf groepen.', true)
   editor.groups = positions.map(p => ({ id: newId(), naam: (names.get(p.isin) || p.isin).slice(0, 40), pct: '', isins: [p.isin], voorkeur: p.isin }))
   editor.step = 3
@@ -204,10 +205,16 @@ async function savePrice(app, isin) {
   }
 }
 
+const tabs = app => h('div', { class: 'choice', role: 'group', 'aria-label': 'Onderdeel' },
+  [['verdeling', 'Verdeling'], ['bedrijven', 'Bedrijven']].map(([id, label]) =>
+    button(label, () => { app.ui.sub = id; app.refresh() }, '', { id: 'sub-' + id, 'aria-pressed': String((app.ui.sub ?? 'verdeling') === id) })))
+
 export function groupsScreen(app) {
   if (app.ui.editor) return editorView(app)
+  const head = [h('h1', null, 'Mijn verdeling'), tabs(app)]
+  if (app.ui.sub === 'bedrijven') return [...head, companiesView(app)]
   if (!app.data.groups.length) return [
-    h('h1', null, 'Mijn verdeling'),
+    head,
     card(null, h('p', null, 'Stel zelf in hoe je je geld wilt verdelen, in 3 stappen. Daarna zie je wat je volgens die verdeling als volgende koopt.'),
       button('Verdeling instellen', () => startEdit(app), 'primary')),
     h('p', { class: 'hint' }, DISCLAIMER),
@@ -218,13 +225,14 @@ export function groupsScreen(app) {
     return { inlegText, minText, inleg: parseAmount(inlegText), min: minText.trim() ? parseAmount(minText) : { value: 0 } }
   }
   const { inlegText, inleg, min } = read()
-  const blocked = app.data.import.issues.some(i => i.severity === 'blokkerend')
+  const blocked = blockedSources(app.data).length > 0
   const r = blocked ? null : purchase(app.data, today, inleg.value ?? 0, min.value ?? 0)
   const outdated = outdatedPrices(app.data, today)
   const held = heldPositions(app.data, today).map(p => p.isin)
+  const managed = new Set(managedPositions(app.data).map(p => p.isin))
   const needPrice = [...new Set([...held, ...app.data.groups.map(g => g.voorkeur || (g.isins.length === 1 ? g.isins[0] : '')).filter(Boolean)])]
-    .filter(isin => !app.data.exclude.includes(isin) && !latestPrice(app.data, isin, today)?.fresh)
-  const unassigned = held.filter(isin => !app.data.exclude.includes(isin) && !app.data.groups.some(g => g.isins.includes(isin)))
+    .filter(isin => !isin.startsWith('a:') && !app.data.exclude.includes(isin) && !latestPrice(app.data, isin, today)?.fresh)
+  const unassigned = [...held, ...managed].filter(isin => !app.data.exclude.includes(isin) && !app.data.groups.some(g => g.isins.includes(isin)))
   const calculate = async () => {
     const { inlegText, minText, inleg, min } = read() // opnieuw: er is getypt sinds het tekenen
     const problem = inleg.error ? `Bedrag: ${inleg.error}` : min.error ? `Kleinste order: ${min.error}` : ''
@@ -237,7 +245,8 @@ export function groupsScreen(app) {
     }
   }
   return [
-    h('h1', null, 'Mijn verdeling'),
+    head,
+    managed.size > 0 && h('p', { class: 'hint' }, 'Fondsen van je vermogensbeheerder tellen mee, maar worden niet als aankoop voorgesteld. Geld op die rekening telt niet mee.'),
     card(null,
       form(calculate,
         field(app, 'buy.inleg', 'Bedrag dat je wilt beleggen (euro)', { decimal: true, fallback: saved.inleg }),

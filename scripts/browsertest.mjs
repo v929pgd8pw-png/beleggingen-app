@@ -1,7 +1,7 @@
 /**
  * Echte browsertest via het DevTools-protocol (Edge of Chrome, zonder npm-pakketten).
  * node scripts/browsertest.mjs [map-voor-schermafbeeldingen]    (BROWSER=pad voor een andere browser)
- * PART=pensioen, PART=inlezen of PART=basis draait één deel; tegelijk is sneller. Zonder PART alles.
+ * PART=pensioen, PART=inlezen, PART=overlijden of PART=basis draait één deel; tegelijk is sneller. Zonder PART alles.
  * Gebruikt een tijdelijk profiel en alleen verzonnen gegevens; stopt alleen wat hij zelf start.
  */
 import { saxoReport } from '../tests/fixtures/saxo.mjs'
@@ -148,7 +148,7 @@ async function widths(name) {
       .filter(e => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map(e => e.outerHTML.slice(0, 80))`)
     assert.deepEqual(small, [], `${name}: te kleine knoppen bij ${width}px`)
     if (shots) {
-      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|pensioen|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen|kwaad-Spreiding)/.test(name) })
+      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|pensioen|overlijden|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen|kwaad-Spreiding)/.test(name) })
       writeFileSync(path.join(shots, `${name}-${width}.png`), Buffer.from(data, 'base64'))
     }
   }
@@ -211,6 +211,59 @@ writeFileSync(bankFile, bankCsv([...bankRows(), ['2025-05-05', EVIL, '', 'BA', '
 const newFund = 'XFDEMONIEU0' + isinCheckDigit('XFDEMONIEU0')
 
 /** Pensioensimulatie: voorbeeld bekijken en aanpassen, daarna zelf invullen en bewaren. */
+async function death() {
+  const ready = () => until(`!!document.querySelector('#dea-result:not(.busy) .big')`, 'uitkomst overlijden')
+  const result = () => js(`document.querySelector('#dea-result').innerText`), table = () => js(`document.querySelector('#dea-compare').innerText`)
+  const clean = async () => assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
+  await click('Bekijk voorbeeld')
+  await see('Voorbeeld met verzonnen gegevens')
+  await click('Projectie'); await click('Overlijden')
+  await ready()
+  await see('Beide volgordes naast elkaar')
+  await see('Elk van de 2 kinderen krijgt')
+  await click('Hoe is dit berekend?')
+  await clean()
+  await widths('overlijden-voorbeeld')
+  const first = await result(), both = await table()
+  await click('Persoon B eerst')
+  await ready()
+  assert.notEqual(await result(), first)
+  assert.equal(await table(), both, 'de vergelijking hangt niet af van de keuze')
+  await slide('f-pro-dea-year', String(Number(today.slice(0, 4)) + 3))
+  await ready()
+  await slide('f-pro-dea-share', '90')
+  await ready()
+  await see('90%')
+  await commit('Uitvaart (euro)', '0')
+  await type('Testament', 'share')
+  await commit('Deel van de erfenis voor de kinderen samen', '30')
+  await type('Rente op het deel van de kinderen', '6')
+  await type('Hoe zijn jullie samen?', 'separate')
+  await commit('Deel van het vermogen van Persoon A', '20')
+  await ready()
+  await clean()
+  await widths('overlijden-aangepast')
+  await type('Testament', 'law')
+  await type('Hoe zijn jullie samen?', 'living')
+  await see('Zonder huwelijk en zonder testament erf je niets van elkaar.')
+  await type('Testament', 'partner')
+  await ready()
+  await commit('Aantal kinderen', '')
+  await see('Vul hieronder in hoeveel kinderen er zijn.')
+  await commit('Aantal kinderen', '0')
+  await ready()
+  assert.ok(!/tweede overlijden|kinderen/i.test(await js(`document.querySelector('#dea-compare').innerText + document.querySelector('#dea-first').innerText`)), 'zonder kinderen geen kinderregels')
+  await click('Meer')
+  await js('document.querySelector("#hide").click()')
+  await until('document.querySelector("#hide")?.checked === true', 'verbergen aan')
+  await click('Projectie'); await click('Overlijden')
+  await ready()
+  assert.ok(!/€\s?\d/.test(await js(`[...document.querySelectorAll('#dea-result, #dea-compare, #dea-first')].map(e => e.innerText).join(' ')`)), 'geen bedragen zichtbaar')
+  await click('Stop voorbeeld')
+  await see('Je bestanden blijven op dit apparaat')
+  step('overlijden: voorbeeld, beide volgordes, testament, samenwonen, geen kinderen en verborgen bedragen')
+}
+
 async function intake() {
   const sums = () => js(`document.querySelector('#intake-sums').innerText.replace(/\\u00a0/g, ' ')`)
   await click('Kies je bestanden')
@@ -265,6 +318,16 @@ async function intake() {
   await click('Projectie'); await click('Pensioen')
   await see('Samen: € 1.300 per maand')
   await see('AOW: € 13.500')
+  await click('Overlijden')
+  await see('Vul hieronder in hoeveel kinderen er zijn.')
+  await commit('Aantal kinderen', '2')
+  await see('Als Persoon 1 overlijdt: ingevuld')
+  await click('Als Persoon 2 overlijdt: ingevuld')
+  assert.equal(await js(`document.getElementById('f-pro-dea-p1after0').value`), '12500', 'partnerpensioen uit het overzicht')
+  await reload()
+  await click('Projectie'); await click('Overlijden')
+  await until(`!!document.querySelector('#dea-result:not(.busy) .big')`, 'bewaard na herladen')
+  await click('Pensioen')
   await widths('pensioen-ingelezen')
   step('inlezen: pensioenoverzicht en bankexport controleren, kiezen, overnemen en niets anders bewaren')
   await click('Meer')
@@ -392,9 +455,10 @@ async function pension() {
 try {
   await connect()
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true })
-  if (PART !== 'basis' && PART !== 'inlezen') await pension()
+  if (PART === 'overlijden' || !PART) { await send('Page.navigate', { url: origin + '/' }); await death() }
+  if (PART === 'pensioen' || !PART) await pension()
   if (PART === 'inlezen' || !PART) { await send('Page.navigate', { url: origin + '/' }); await intake() }
-  if (PART !== 'pensioen' && PART !== 'inlezen') {
+  if (!PART || PART === 'basis') {
   await send('Page.navigate', { url: origin + '/' })
   await see('Je bestanden blijven op dit apparaat')
   await until('navigator.serviceWorker.controller !== null', 'service worker')

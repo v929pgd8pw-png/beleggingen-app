@@ -8,6 +8,7 @@ import { MAX_SUM, NONE, REGIONS, SECTORS } from '../app/spread.js'
 import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
 import { INDEXES } from '../app/etf.js'
 import { HOUSE_LIMITS, INCOME_KINDS } from '../app/household.js'
+import { ESTATE_LIMITS, MARRIAGE, WILLS } from '../app/estate.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -125,6 +126,14 @@ const household = obj({
   pensionIndex: range(0, HOUSE_LIMITS.index), rate: optional(range(RATE_MIN, RATE_MAX)),
 })
 
+const pair = v => Array.isArray(v) && v.length === 2 ? v.map(range(0, ESTATE_LIMITS.pension)) : fail()
+const estate = obj({
+  marriage: oneOf(...Object.keys(MARRIAGE)), own: range(0, 100), will: oneOf(...Object.keys(WILLS)), kidsShare: range(0, 100),
+  kids: optional(check(v => Number.isInteger(v) && v >= 0 && v <= ESTATE_LIMITS.kids)), home: range(0, ESTATE_LIMITS.amount), mortgage: range(0, ESTATE_LIMITS.amount),
+  funeral: range(0, 1e6), share: range(ESTATE_LIMITS.shareMin, 100), interest: oneOf(0, 6), who: oneOf(0, 1), year: optional(year),
+  pensions: v => Array.isArray(v) && v.length === 2 ? v.map(optional(obj({ before: pair, after: pair }))) : fail(),
+})
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -148,6 +157,8 @@ const shape = obj({
   etf: v => v === undefined ? { picks: {}, profiles: {} } : etf(v),
   // ontbreekt in gegevens van vóór 0.14.0
   household: v => v == null ? null : household(v),
+  // ontbreekt in gegevens van vóór 0.16.0
+  estate: v => v == null ? null : estate(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

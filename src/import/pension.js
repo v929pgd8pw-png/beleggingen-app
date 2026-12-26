@@ -1,6 +1,6 @@
 /**
  * Pensioenoverzicht van mijnpensioenoverzicht.nl (PDF), voor één persoon of samen met een partner.
- * Leest alleen AOW en pensioen bij pensionering. Herkenningsnummers worden nooit teruggegeven.
+ * Leest AOW en pensioen bij pensionering, en het partnerpensioen "als ik nu overlijd". Herkenningsnummers worden nooit teruggegeven.
  */
 import { toRows } from './pdf.js'
 import { ImportError } from './degiro.js'
@@ -33,7 +33,8 @@ function moment(text, born) {
   return age && born ? addMonths(born, Number(age[1]) * 12 + Number(age[2] ?? 0)) : null
 }
 
-/** rows -> {date, people: [{name, born, lines: [{kind, provider, indicative, reach, built, ex, from, to}]}]}. ex: bedrag, 'onbekend' of null. */
+/** rows -> {date, people: [{name, born, lines: [{kind, provider, indicative, reach, built, ex, from, to}]}]}. ex: bedrag, 'onbekend' of null.
+ *  Per persoon ook partner: {before: [jong, oud], after: [jong, oud]}, bruto per jaar voor de partner, of null. */
 export function readPension(rows) {
   const fail = what => new ImportError('pensioen', `Dit pensioenoverzicht kon niet volledig worden gelezen (${what}). Vul het inkomen zelf in.`)
   const people = []
@@ -81,7 +82,8 @@ export function readPension(rows) {
       last.y = r.y
     }
   }
-  for (const p of people) p.lines = joined(p.lines)
+  for (const p of people) { p.lines = joined(p.lines); p.partner = null }
+  readPartner(rows, people)
   if (!people.some(p => p.lines.length)) throw fail('geen bedragen')
   const printed = rows.flatMap(r => r.cells).map(c => /^Printdatum: (\d{2})-(\d{2})-(\d{4})$/.exec(c.text)).find(Boolean)
   return { date: printed ? `${printed[3]}-${printed[2]}-${printed[1]}` : null, people }
@@ -96,4 +98,25 @@ function joined(lines) {
     else out.push({ ...l })
   }
   return out
+}
+
+/** Linkerkolom van "Pensioen bij overlijden": wat de partner krijgt, vóór en na 67 jaar. */
+function readPartner(rows, people) {
+  const start = rows.findIndex(r => r.cells[0].text === 'Pensioen bij overlijden')
+  if (start < 0) return
+  let person = people.length === 1 ? people[0] : null, moment = null, slots = []
+  for (const r of rows.slice(start + 1)) {
+    const cells = r.cells.filter(c => c.x < 290), text = cells[0]?.text
+    if (!text) continue
+    if (text === 'Opmerkingen' || text === 'Contact') return
+    const known = people.length > 1 && r.cells.length === 1 && people.find(p => p.name === text)
+    if (known) { person = known; moment = null; slots = []; continue }
+    const when = /^Bij overlijden (voor|na) pensionering/.exec(text)
+    if (when) { moment = when[1] === 'voor' ? 'before' : 'after'; slots = []; continue }
+    if (/^Uw (partner|kind)/.test(text)) { slots = /^Uw kind/.test(text) ? [] : / tot \d/.test(text) ? [0] : / vanaf \d/.test(text) ? [1] : [0, 1]; continue }
+    const amount = euro(cells.map(c => /^(€ ?[\d.]+) bruto per jaar$/.exec(c.text)?.[1]).find(Boolean))
+    if (!person || !moment || !(amount >= 0 && amount <= LIMIT.amount)) continue
+    if (slots.length) person.partner ??= { before: [0, 0], after: [0, 0] }
+    for (const k of slots) person.partner[moment][k] += amount
+  }
 }

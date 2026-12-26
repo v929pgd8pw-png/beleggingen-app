@@ -40,7 +40,8 @@ test('pensioen: gezamenlijk overzicht, zelfde pensioen in twee perioden telt Ã©Ã
   assert.equal(b.lines[1].provider, 'Stichting Pensioenfonds Voorbeeld')
   assert.equal(b.lines[1].from, '2029-05')
   assert.ok(!JSON.stringify(data).includes('123456'), 'geen herkenningsnummers')
-  assert.ok(!JSON.stringify(data).includes('875'), 'niets uit het deel over overlijden')
+  assert.deepEqual([a.partner, b.partner], [{ before: [800, 800], after: [900, 900] }, { before: [11000, 10000], after: [12500, 12000] }])
+  assert.ok(!/2222|"77|:77/.test(JSON.stringify(data)), 'geen wezenpensioen en geen kolom werkloos')
 })
 test('pensioen: los overzicht rekent de leeftijd om naar een maand', async () => {
   const { data } = await readHouse(singlePdf())
@@ -65,6 +66,7 @@ test('overnemen: ex-partner eraf, eerder pensioen vervangen, loon blijft, geen n
   const work = { id: 'w', kind: 'work', amount: 40000, from: null, to: '2029-05' }, house = { ...defaultHousehold(), people: [{ name: 'Ik', born: '1962-02', incomes: [work, { id: 'o', kind: 'aow', amount: 1, from: null, to: null }] }] }
   const r = withPension(house, intake.people, 'reach', id)
   assert.equal(r.replaced, 1)
+  assert.deepEqual(r.partner.map(p => p.after[1]), [12000, 900], 'partnerpensioen hoort bij de juiste persoon')
   assert.deepEqual(r.people.map(p => [p.name, p.born]), [['Ik', '1962-02'], ['', '1958-09']])
   assert.deepEqual(r.people[0].incomes.map(i => [i.kind, i.amount]), [['work', 40000], ['aow', 13500], ['pension', 30000]])
   assert.deepEqual(r.people[1].incomes.map(i => i.amount), [14000, 2500, 5000])

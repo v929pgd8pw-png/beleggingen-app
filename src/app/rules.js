@@ -41,3 +41,27 @@ export function netIncome({ pension = 0, work = 0, self = 0, other = 0 }, { aow 
   const health = Math.min((pension + self) / scale, Math.max(0, T.health.max - work / scale)) * T.health.rate / 100
   return { net: (gross - due - health) * scale + other, tax: due * scale, health: health * scale }
 }
+
+/**
+ * Erfbelasting 2027 (SRA, 21-12-2026, na aanneming door de Eerste Kamer). De tariefgrens staat vast tot en met 2031, de
+ * vrijstellingen stijgen mee. minimum = laagste partnervrijstelling na aftrek van partnerpensioen (voorlopig, homefinance.nl).
+ * Rekenrente, leeftijdsfactoren en de aftrek van partnerpensioen: Belastingdienst, peildatum 26-12-2026.
+ */
+export const INHERITANCE = {
+  year: 2027, peildatum: '26-12-2026', partner: 849564, minimum: 219477, child: 26912,
+  limit: 158669, frozenUntil: 2031, low: 10, high: 20, interest: 6, latent: 30,
+}
+const FACTORS = [[90, 2], [85, 3], [80, 4], [75, 5], [70, 7], [65, 8], [60, 10], [55, 11], [50, 12], [40, 13], [30, 14], [20, 15], [0, 16]]
+/** Factor voor een levenslang recht bij deze leeftijd. */
+export const lifeFactor = age => FACTORS.find(f => age >= f[0])[1]
+
+/** Erfbelasting voor partner of kind. inflation = verwachte stijging van de bedragen na 2027. */
+export function inheritanceTax(amount, exemption, year = INHERITANCE.year, inflation = 0) {
+  const T = INHERITANCE, taxable = Math.max(0, amount - exemption), limit = T.limit * Math.pow(1 + inflation / 100, Math.max(0, year - T.frozenUntil))
+  return Math.min(taxable, limit) * T.low / 100 + Math.max(0, taxable - limit) * T.high / 100
+}
+/** Partnervrijstelling na aftrek van de helft van de waarde van het partnerpensioen (30% belasting eraf). */
+export function partnerExemption(pension, age, year = INHERITANCE.year, inflation = 0) {
+  const T = INHERITANCE, scale = Math.pow(1 + inflation / 100, Math.max(0, year - T.year))
+  return Math.max(T.minimum * scale, T.partner * scale - pension * lifeFactor(age) * (1 - T.latent / 100) / 2)
+}

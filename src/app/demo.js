@@ -1,5 +1,6 @@
 /** Verzonnen voorbeeldgegevens: fondsen bestaan niet, ISIN-codes beginnen met XF. */
 import { defaultHousehold } from './household.js'
+import { defaultEstate } from './estate.js'
 import { importAccount } from '../import/degiro.js'
 import { isinCheckDigit, localDate } from './format.js'
 import { emptyState, makeImport } from './model.js'
@@ -117,6 +118,7 @@ export function demoState(today = localDate()) {
     ],
     extras: [{ id: 'demo-x1', name: 'Nieuwe auto', amount: 15000, year: year + 2 }],
   }
+  data.estate = { ...defaultEstate(), kids: 2, home: 350000, mortgage: 60000, pensions: [{ before: [3000, 3000], after: [4200, 4200] }, { before: [0, 0], after: [0, 0] }] }
   data.invest = { inleg: '500', minOrder: '' }
   return state
 }

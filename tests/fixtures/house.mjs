@@ -26,8 +26,10 @@ export function unicodePdf(pages, { encoding = 'Identity-H', cmap } = {}) {
 
 const COLUMNS = y => [[153, y, 'Te bereiken'], [223, y, 'Opgebouwd'], [293, y, 'Voor ex-partner'], [381, y, 'Herkenningsnummer'], [490, y, 'Stand per']]
 export const PEOPLE = {
-  a: { name: 'P. Proef', born: '14-09-1958', lines: [['Uw AOW', ['Sociale', 'Verzekeringsbank'], '14.000', '14.000'], ['Pensioen', ['Proeffonds'], '2.500', '2.400', 'Onbekend'], ['Indicatief pensioen', ['Proefverzekeraar'], '6.000', '6.000', '1.000']] },
-  b: { name: 'T. Test', born: '03-02-1962', lines: [['Uw AOW', ['Sociale', 'Verzekeringsbank'], '13.500', '12.000'], ['Pensioen', ['Stichting Pensioenfonds', 'Voorbeeld'], '30.000', '25.000']] },
+  a: { name: 'P. Proef', born: '14-09-1958', lines: [['Uw AOW', ['Sociale', 'Verzekeringsbank'], '14.000', '14.000'], ['Pensioen', ['Proeffonds'], '2.500', '2.400', 'Onbekend'], ['Indicatief pensioen', ['Proefverzekeraar'], '6.000', '6.000', '1.000']],
+    death: [['voor', [['partner ontvangt', '800']]], ['na', [['partner ontvangt', '900']]]] },
+  b: { name: 'T. Test', born: '03-02-1962', lines: [['Uw AOW', ['Sociale', 'Verzekeringsbank'], '13.500', '12.000'], ['Pensioen', ['Stichting Pensioenfonds', 'Voorbeeld'], '30.000', '25.000']],
+    death: [['voor', [['partner ontvangt tot 67 jaar', '11.000'], ['partner ontvangt vanaf 67 jaar', '10.000'], ['kinderen ontvangen tot 25 jaar', '2.222']]], ['na', [['partner ontvangt tot 67 jaar', '12.500'], ['partner ontvangt vanaf 67 jaar', '12.000']]]] },
 }
 /** periods = [[titel, [personen]]…]; elke periode op een eigen pagina. */
 export function pensionPdf(people, periods, edit = pages => pages) {
@@ -51,7 +53,17 @@ export function pensionPdf(people, periods, edit = pages => pages) {
         y += 13 * (provider.length - 1)
       }
     }
-    if (n === periods.length - 1) out.push([35, y + 40, 'Pensioen bij overlijden'], [46, y + 60, 'Pensioen'], [200, y + 60, '€ 875 bruto per jaar'])
+    if (n === periods.length - 1) {
+      out.push([35, y += 30, 'Pensioen bij overlijden'])
+      for (const p of people) {
+        if (people.length > 1) out.push([35, y += 16, p.name])
+        for (const [moment, groups] of p.death ?? []) {
+          out.push([37, y += 12, `Bij overlijden ${moment} pensionering:`], [298, y, `Bij overlijden ${moment} pensionering:`])
+          for (const [who, amount] of groups) out.push([42, y += 12, `Uw ${who}`], [303, y, `Uw ${who}`], [46, y += 12, 'Pensioen'], [188, y, `€ ${amount} bruto per jaar`], [307, y, 'Pensioen'], [471, y, '€ 77 bruto per jaar'])
+        }
+      }
+      out.push([35, y + 20, 'Opmerkingen'])
+    }
     // tekst staat in het echte bestand ook niet op leesvolgorde
     return [...out, [35, 783, `Pagina ${n + 1} van ${periods.length}`], [462, 783, 'Printdatum: 05-12-2026']].reverse()
   })

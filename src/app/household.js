@@ -29,7 +29,7 @@ export function parseMonth(input) {
 /** AOW-leeftijd: 67 jaar, en 67 jaar en 3 maanden voor wie in 2028 of later 67 wordt. Voor jongeren een aanname. */
 export const aowMonth = born => { const m = monthIndex(born); return m + 67 * 12 + (m >= 1961 * 12 ? 3 : 0) }
 /** De eigen AOW-regel gaat voor; anders de wettelijke leeftijd. */
-const aowStart = p => {
+export const aowStart = p => {
   const own = p.incomes.filter(i => i.kind === 'aow')
   return own.length ? Math.min(...own.map(i => i.from ? monthIndex(i.from) : 0)) : aowMonth(p.born)
 }
@@ -43,6 +43,8 @@ export function missing(h) {
   return h.fixed == null && h.living == null ? 'spend' : null
 }
 export const spending = h => (h.fixed ?? 0) + (h.living ?? 0)
+/** Deel van de uitgaven dat geldt in maand m. h.alone = {from, share}: vanaf dan is er nog één persoon. */
+const shareAt = (h, m) => h.alone && m >= h.alone.from ? h.alone.share : 1
 
 /** Aantal maanden tot de jongste de gekozen leeftijd bereikt; minstens een jaar. */
 export function duration(h, first) {
@@ -60,6 +62,7 @@ function yearIncome(h, year, startYear, inflation, at = null) {
     let share = 0
     for (let k = 0; k < 12; k++) {
       const m = at ?? year * 12 + k
+      if (p.gone != null && m >= p.gone) continue
       if (m >= aow) share++
       for (const i of p.incomes) if (active(i, m)) {
         const v = i.amount / 12 * growth(i.kind === 'pension' ? h.pensionIndex : inflation, passed)
@@ -69,7 +72,7 @@ function yearIncome(h, year, startYear, inflation, at = null) {
     }
     const total = gross.reduce((t, v) => t + v, 0)
     if (!total) continue
-    const { net } = netIncome(sums, { aow: share / 12, aowAtEnd: (at ?? year * 12 + 11) >= aow, single: h.people.length === 1, scale })
+    const { net } = netIncome(sums, { aow: share / 12, aowAtEnd: (at ?? year * 12 + 11) >= aow, single: h.people.length === 1 || !!h.alone && (at ?? year * 12 + 11) >= h.alone.from, scale })
     // de belasting van het jaar naar verhouding over de maanden
     for (let k = 0; k < 12; k++) months[k] += gross[k] / total * net
   }
@@ -78,20 +81,21 @@ function yearIncome(h, year, startYear, inflation, at = null) {
 
 /** Inkomen, uitgaven en losse posten per maand, in bedragen van dat moment. */
 export function cashflow(h, first, months, inflation) {
-  const startYear = Math.floor(first / 12), income = new Float64Array(months), level = new Float64Array(months), extra = new Float64Array(months)
+  const startYear = Math.floor(first / 12), income = new Float64Array(months), level = new Float64Array(months), extra = new Float64Array(months), part = new Float64Array(months)
   let year = null, net
   for (let n = 0; n < months; n++) {
     const m = first + n, y = Math.floor(m / 12)
     if (y !== year) { year = y; net = yearIncome(h, y, startYear, inflation) }
     income[n] = net[m % 12]
     level[n] = growth(inflation, y - startYear)
+    part[n] = shareAt(h, m)
   }
   for (const e of h.extras) {
     // midden in het jaar, of zo snel mogelijk als dat al voorbij is
     const n = Math.max(e.year * 12 + 6 - first, Math.floor(first / 12) === e.year ? 0 : -1)
     if (n >= 0 && n < months) extra[n] += e.amount * level[n]
   }
-  return { income, level, extra }
+  return { income, level, extra, part }
 }
 
 /** Perioden met een gelijk inkomen; bedragen per maand in koopkracht van nu, alsof de periode een heel jaar duurt. */
@@ -100,15 +104,16 @@ export function phases(h, first, months, inflation) {
   for (const p of h.people) {
     for (const m of [aowStart(p), ...p.incomes.flatMap(i => [i.from && monthIndex(i.from), i.to && monthIndex(i.to)])]) if (m > first && m < last) cuts.add(m)
   }
-  const starts = [...cuts].sort((a, b) => a - b), spend = spending(h)
+  if (h.alone && h.alone.from > first && h.alone.from < last) cuts.add(h.alone.from)
+  const starts = [...cuts].sort((a, b) => a - b)
   const list = starts.map((from, i) => {
-    const year = Math.floor(from / 12), income = yearIncome(h, year, startYear, inflation, from)[0] / growth(inflation, year - startYear)
+    const year = Math.floor(from / 12), income = yearIncome(h, year, startYear, inflation, from)[0] / growth(inflation, year - startYear), spend = spending(h) * shareAt(h, from)
     return { from, to: (starts[i + 1] ?? last) - 1, income, spend, gap: spend - income }
   })
   // een grens zonder gevolg voor het inkomen is geen nieuwe periode
   return list.reduce((out, p) => {
     const prev = out.at(-1)
-    if (prev && Math.abs(prev.income - p.income) < 1) prev.to = p.to
+    if (prev && Math.abs(prev.income - p.income) < 1 && prev.spend === p.spend) prev.to = p.to
     else out.push(p)
     return out
   }, [])
@@ -117,12 +122,13 @@ export function phases(h, first, months, inflation) {
 /**
  * Eén verloop. Tekort gaat eerst van betaalgeld, dan van spaargeld, dan van beleggingen; wat overblijft gaat naar sparen.
  * wealth = {invest, saved, fixed}; o = {first, rate, saveRate, tax, sigma}; rand = toeval of null; visit = per maand meekijken.
+ * o.death = {n, cost(vermogen), tax}: eenmalige kosten in maand n en andere belasting vanaf het jaar erna.
  * Geeft de maand waarin er voor het eerst geld tekortkomt (of null).
  */
 function run(flow, spend, wealth, o, rand, visit) {
-  const months = flow.income.length, { tax } = o, drift = Math.log1p(o.rate / 100) / 12, saveFactor = Math.pow(1 + o.saveRate / 100, 1 / 12)
+  const months = flow.income.length, { death } = o, drift = Math.log1p(o.rate / 100) / 12, saveFactor = Math.pow(1 + o.saveRate / 100, 1 / 12)
   const sigma = o.sigma / 100 / Math.sqrt(12), steady = Math.exp(drift)
-  let v = wealth.invest, s = wealth.saved, c = Math.max(0, wealth.fixed), basis = null, empty = null, spare = null
+  let { tax } = o, v = wealth.invest, s = wealth.saved, c = Math.max(0, wealth.fixed), basis = null, empty = null, spare = null
   // rood staan is een schuld die eerst wordt aangezuiverd
   let debt = Math.max(0, -wealth.fixed)
   let v0 = v, cash0 = s + c, sold = 0, gain = 0, interest = 0, inYear = 0
@@ -141,6 +147,7 @@ function run(flow, spend, wealth, o, rand, visit) {
   }
   for (let n = 0; n < months; n++) {
     const m = o.first + n, year = Math.floor(m / 12)
+    if (death?.tax && year > Math.floor((o.first + death.n) / 12)) tax = death.tax
     if (tax && basis === null && year >= tax.start_nieuw) basis = v // aanname: waarde bij invoering is de kostprijs
     let factor = steady
     if (rand && sigma) {
@@ -150,7 +157,8 @@ function run(flow, spend, wealth, o, rand, visit) {
     }
     const before = v, earned = s * (saveFactor - 1)
     v *= factor; s += earned; interest += earned; inYear++
-    const need = spend * flow.level[n] + flow.extra[n] - flow.income[n] + debt
+    const once = death && n === death.n ? death.cost(v + s + c - debt) : 0
+    const need = spend * flow.level[n] * (flow.part?.[n] ?? 1) + flow.extra[n] - flow.income[n] + debt + once
     debt = 0
     let short = 0
     if (need > 0) short = pay(need); else s -= need
@@ -164,7 +172,7 @@ function run(flow, spend, wealth, o, rand, visit) {
       v0 = v; cash0 = s + c; sold = 0; interest = 0; inYear = 0
     }
     if (short > 0.005 && empty === null) empty = n
-    visit?.(n, { total: v + s + c, result: before * (factor - 1) + earned, need, short, tax: paid })
+    visit?.(n, { total: v + s + c, once, result: before * (factor - 1) + earned, need, short, tax: paid })
   }
   return empty
 }
@@ -177,9 +185,9 @@ export function steadyPath(flow, spend, wealth, o) {
     const m = o.first + n, year = Math.floor(m / 12), d = flow.level[n]
     values.push(r.total / d)
     paid += r.tax / d
-    if (years.at(-1)?.year !== year) years.push({ year, income: 0, spend: 0, result: 0, tax: 0, short: 0, end: 0, level: d })
+    if (years.at(-1)?.year !== year) years.push({ year, income: 0, spend: 0, once: 0, result: 0, tax: 0, short: 0, end: 0, level: d })
     const y = years.at(-1)
-    y.income += flow.income[n] / d; y.spend += spend + flow.extra[n] / d; y.result += r.result / d; y.tax += r.tax / d; y.short += r.short / d; y.end = r.total / d
+    y.income += flow.income[n] / d; y.spend += spend * (flow.part?.[n] ?? 1) + flow.extra[n] / d; y.once += r.once / d; y.result += r.result / d; y.tax += r.tax / d; y.short += r.short / d; y.end = r.total / d
   })
   return { values, years, empty, paid }
 }

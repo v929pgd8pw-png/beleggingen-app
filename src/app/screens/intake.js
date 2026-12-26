@@ -3,6 +3,7 @@ import { h, card, button } from '../dom.js'
 import { date, num } from '../format.js'
 import { filePicker, message } from '../ui.js'
 import { defaultHousehold } from '../household.js'
+import { defaultEstate } from '../estate.js'
 import { ImportError } from '../../import/degiro.js'
 import { addHouse, readHouse, withPension, yearly } from '../intake.js'
 import { CHOICES, SHOW, analyse, quality, summarise } from '../spending.js'
@@ -54,14 +55,17 @@ function pensionReview(app, intake, change, whole) {
     const plan = withPension(app.data.household ?? defaultHousehold(), intake.people, use, () => crypto.randomUUID())
     if (plan.error) return app.say('intake-pension', plan.error, true)
     if (plan.replaced && !confirm('De AOW en het pensioen die je eerder hebt ingevuld, worden vervangen. Doorgaan?')) return
-    if (await change({ people: plan.people })) { done(); app.say('intake', 'AOW en pensioen overgenomen. Vul loon tot aan het pensioen zelf in; dat staat niet in het overzicht.') }
+    const kept = await change({ people: plan.people })
+    if (kept && plan.partner.some(Boolean)) await app.update(d => { const e = d.estate ?? defaultEstate(); return { ...d, estate: { ...e, pensions: e.pensions.map((old, i) => plan.partner[i] ?? old) } } })
+    if (kept) { done(); app.say('intake', 'AOW en pensioen overgenomen. Vul loon tot aan het pensioen zelf in; dat staat niet in het overzicht.') }
   }
   return h('section', { class: 'card', id: 'intake-pension' }, h('h2', null, 'Pensioenoverzicht controleren'),
     intake.people.map(p => [h('h3', null, p.name || 'Persoon'),
       h('p', { class: 'hint' }, `Geboren in ${monthName(p.born)}${p.date ? `, overzicht van ${date(p.date)}` : ''}.`),
       h('ul', { class: 'lines' }, p.lines.map(l => h('li', null,
         h('span', null, l.kind === 'aow' ? 'AOW' : l.provider, h('span', { class: 'hint block' }, `vanaf ${monthName(l.from)}${l.to ? ` tot ${monthName(l.to)}` : ''}${l.indicative ? ', indicatief' : ''}`)),
-        h('strong', null, whole(yearly(l, use))))))]),
+        h('strong', null, whole(yearly(l, use)))))),
+      p.partner && h('p', { class: 'hint' }, `Na overlijden krijgt de partner volgens dit overzicht ${whole(p.partner.before[1])} per jaar, of ${whole(p.partner.after[1])} bij overlijden na pensionering. Dat gebruik je bij Overlijden.`)]),
     lines.some(l => l.reach !== l.built) && h('div', { class: 'field' }, h('label', { for: 'intake-use' }, 'Welk bedrag gebruiken?'),
       h('select', { id: 'intake-use', value: use, onchange: e => { app.ui.intake = { ...intake, use: e.target.value }; app.refresh() } },
         h('option', { value: 'reach' }, 'Te bereiken: je werkt door tot je pensioen'), h('option', { value: 'built' }, 'Opgebouwd: je stopt nu met opbouwen'))),

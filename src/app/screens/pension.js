@@ -16,11 +16,11 @@ import { controls, simulation } from './controls.js'
 import { model } from './growth.js'
 import { intakePicker, intakeReview } from './intake.js'
 
-const percent = v => v.toFixed(2).replace('.', ',') + '%'
+export const percent = v => v.toFixed(2).replace('.', ',') + '%'
 const MONTH = new Intl.DateTimeFormat('nl-NL', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-const monthName = m => MONTH.format(new Date(Date.UTC(Math.floor(m / 12), m % 12, 1)))
+export const monthName = m => MONTH.format(new Date(Date.UTC(Math.floor(m / 12), m % 12, 1)))
 const textMonth = value => value ? `${Number(value.slice(5))}-${value.slice(0, 4)}` : ''
-const nameOf = (p, i) => p.name || `Persoon ${i + 1}`
+export const nameOf = (p, i) => p.name || `Persoon ${i + 1}`
 
 /** Wijzig het huishouden op de nieuwste gegevens. */
 const change = (app, patch) => app.update(d => { const now = d.household ?? defaultHousehold(); return { ...d, household: { ...now, ...(typeof patch === 'function' ? patch(now) : patch) } } })
@@ -149,10 +149,20 @@ function spendCard(app, house, { number, whole }, first) {
       message(app, 'extra')))
 }
 
-export function pensionScreen(app) {
-  const ui = controls(app), { hidden, whole, line, fold, slider, number, choice } = ui, m = model(app), f = m.f
-  const house = app.data.household ?? defaultHousehold(), today = app.today(), first = monthIndex(today) + 1, save = patch => change(app, patch)
+/** Uitgangspunten die Pensioen en Overlijden delen. step = wat er nog ingevuld moet worden, anders null. */
+export function situation(app) {
+  const m = model(app), f = m.f, house = app.data.household ?? defaultHousehold(), first = monthIndex(app.today()) + 1
   const rate = house.rate ?? m.rate, lack = missing(house), needStart = m.start == null, needRate = rate == null
+  const step = lack || needStart || needRate ? { people: 'Vul eerst in voor wie je rekent.', income: 'Vul nu het inkomen in.', spend: 'Vul nu de uitgaven in.' }[lack] ?? (needStart ? 'Vul bij Aannames de waarde van je beleggingen in.' : 'Kies bij Aannames een rendement.') : null
+  if (step) return { m, f, house, first, rate, needStart, needRate, step }
+  const now = m.savings.now, wealth = { invest: m.start, saved: now.start, fixed: now.fixed }, taxOf = partner => taxSettings({ tax: { ...f.tax, partner } }, m.past.dividendYield)
+  const o = { first, rate, saveRate: m.savings.save.rate, tax: taxOf(house.people.length === 2), sigma: m.sigma }
+  return { m, f, house, first, rate, needStart, needRate, step, wealth, o, singleTax: taxOf(false), inflation: f.inflation, total: wealth.invest + wealth.saved + wealth.fixed }
+}
+
+export function pensionScreen(app) {
+  const ui = controls(app), { hidden, whole, line, fold, slider, number, choice } = ui, base0 = situation(app)
+  const { m, f, house, first, rate, needStart, needRate, step } = base0, save = patch => change(app, patch)
   const setRate = v => save({ rate: Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10)) })
   const review = intakeReview(app, save, ui)
   const inputs = [
@@ -168,15 +178,11 @@ export function pensionScreen(app) {
       h('p', { class: 'hint' }, `Inflatie is ${num(f.inflation)}% (aan te passen bij Groei). AOW, loon en uitgaven stijgen daarmee mee. Stijgt je pensioen minder, dan kun je er elk jaar minder van kopen.`),
       slider('pen-margin', 'Onzekerheid in je uitgaven', `± ${num(house.margin)}%`, house.margin, 0, HOUSE_LIMITS.margin, 1, v => `± ${num(v)}%`, v => save({ margin: v }))),
   ]
-  if (lack || needStart || needRate) {
-    const step = { people: 'Vul eerst in voor wie je rekent.', income: 'Vul nu het inkomen in.', spend: 'Vul nu de uitgaven in.' }[lack] ?? (needStart ? 'Vul bij Aannames de waarde van je beleggingen in.' : 'Kies bij Aannames een rendement.')
+  if (step) {
     return [review, card('Hoe lang gaat je vermogen mee?', h('p', null, 'Zie hoeveel je per jaar inteert op je vermogen als je met pensioen bent.'), h('p', { class: 'msg', id: 'pen-step' }, step)), inputs]
   }
 
-  const now = m.savings.now, wealth = { invest: m.start, saved: now.start, fixed: now.fixed }, total = wealth.invest + wealth.saved + wealth.fixed
-  const months = duration(house, first), inflation = f.inflation, flow = cashflow(house, first, months, inflation), spend = spending(house)
-  const tax = taxSettings({ tax: { ...f.tax, partner: house.people.length === 2 } }, m.past.dividendYield)
-  const o = { first, rate, saveRate: m.savings.save.rate, tax, sigma: m.sigma }
+  const { wealth, total, o, inflation } = base0, months = duration(house, first), flow = cashflow(house, first, months, inflation), spend = spending(house)
   const steady = steadyPath(flow, spend, wealth, o), list = phases(house, first, months, inflation), head = list[0]
   const levels = house.margin ? [['Lager', 1 - house.margin / 100], ['Ingevuld', 1], ['Hoger', 1 + house.margin / 100]] : [['Ingevuld', 1]]
   const luck = simulation(app, 'pension' + JSON.stringify([house, first, inflation, wealth, o, app.ui.run]), () => ({

@@ -40,10 +40,12 @@ export function addHouse(intake, read) {
 /** Een bedrag voor de ex-partner staat apart in het overzicht en moet er nog af. */
 export const yearly = (line, use) => Math.max(0, line[use] - (typeof line.ex === 'number' ? line.ex : 0))
 
-/** Huishouden met AOW en pensioen uit het overzicht. -> {people, replaced} of {error}. Namen worden niet overgenomen. */
+/** Huishouden met AOW en pensioen uit het overzicht. -> {people, replaced, partner} of {error}; partner = partnerpensioen per persoon.
+ *  Namen worden niet overgenomen. */
 export function withPension(house, found, use, newId) {
   const people = house.people.map(p => ({ ...p })), taken = new Set()
   let replaced = 0
+  const partner = [null, null]
   for (const f of found) {
     let at = people.findIndex((p, i) => p.born === f.born && !taken.has(i))
     if (at < 0) {
@@ -51,11 +53,12 @@ export function withPension(house, found, use, newId) {
       at = people.push({ ...emptyPerson(), born: f.born }) - 1
     }
     taken.add(at)
+    partner[at] = f.partner ?? null
     const kinds = new Set(f.lines.map(l => l.kind)), rest = people[at].incomes.filter(x => !kinds.has(x.kind))
     replaced += people[at].incomes.length - rest.length
     const incomes = [...rest, ...f.lines.filter(l => yearly(l, use) > 0).map(l => ({ id: newId(), kind: l.kind, amount: yearly(l, use), from: l.from, to: l.to }))]
     if (incomes.length > HOUSE_LIMITS.incomes) return { error: `Er passen hooguit ${HOUSE_LIMITS.incomes} inkomensregels per persoon.` }
     people[at].incomes = incomes.sort((a, b) => (a.from ?? '').localeCompare(b.from ?? ''))
   }
-  return { people, replaced }
+  return { people, replaced, partner }
 }

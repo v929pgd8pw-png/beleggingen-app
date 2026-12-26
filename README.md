@@ -93,6 +93,9 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Pensioenoverzicht en ING-export (`src/app/intake.js`, `src/app/spending.js`): alleen een voorstel. De regels, namen,
   rekeningnummers en keuzes staan in het geheugen en verdwijnen na overnemen of herladen; bewaard worden enkel inkomensregels,
   twee maandbedragen en de onzekerheid. Grote of onduidelijke posten kiest de gebruiker zelf, voordat er iets wordt overgenomen.
+- Overlijden (`src/app/estate.js`, tarieven in `INHERITANCE` van `src/app/rules.js`): twee partners, beide volgordes. De partner houdt
+  alles, kinderen krijgen een tegoed; hun erfbelasting wordt voorgeschoten. Partnerpensioen verlaagt de vrijstelling volgens de
+  rekenwijze van de Belastingdienst; bij twee bedragen telt het hoogste. Het huis telt voor de belasting, niet om van te leven.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
   vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
   Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.

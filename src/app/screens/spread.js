@@ -5,6 +5,7 @@ import { field, draft, forget, form, submit, message } from '../ui.js'
 import { WORLD } from '../worldmap.js'
 import { spreadView, setSplit, treemap, isKnown, REGIONS, SECTORS, NONE, UNKNOWN, MAX_SUM } from '../spread.js'
 import { companyCards, fundCards } from './companies.js'
+import { etfCard } from './etf.js'
 
 const pick = (app, kind, id) => { app.ui.spread = { ...app.ui.spread, [kind]: app.ui.spread?.[kind] === id ? null : id }; app.refresh() }
 
@@ -100,7 +101,7 @@ function splitCard(app, view) {
       h('div', { class: 'row' }, submit('Verdeling bewaren'), button('Annuleren', () => { forget(app, 'split.'); open(null) })))
       : h('ul', { class: 'positions' }, own.map(p => {
         const has = saved[p.isin], parts = [has && Object.keys(has.regions).length && 'regio\u2019s', has && Object.keys(has.sectors).length && 'sectoren'].filter(Boolean)
-        return h('li', null, h('div', null, h('strong', null, p.name), h('p', { class: 'hint' }, parts.length ? `Ingevuld: ${parts.join(' en ')}` : 'Nog niet ingevuld')),
+        return h('li', null, h('div', null, h('strong', null, p.name), h('p', { class: 'hint' }, parts.length ? `Ingevuld: ${parts.join(' en ')}` : Object.keys(view.contents.get(p.isin)?.sectors ?? {}).length ? 'Sectoren opgehaald; regio\u2019s kun je hier aanvullen' : 'Nog niet ingevuld')),
           button(parts.length ? 'Aanpassen' : 'Invullen', () => open(p.isin), '', { 'aria-label': `Verdeling ${parts.length ? 'aanpassen' : 'invullen'} van ${p.name}` }))
       }))))
 }
@@ -116,6 +117,7 @@ export function spreadScreen(app) {
     const r = rows.find(x => x.id === UNKNOWN.id)
     return r && r.share >= 0.005 && h('p', { class: 'hint' }, `Van ${pct(r.share)} van je beleggingen is de ${what} nog niet bekend.${r.from.some(([name, v]) => own.has(name) && v / view.total >= 0.005) ? ' Vul dit onderaan per fonds aan.' : ''}`)
   }
+  const fetched = view.positions.some(p => p.direct && view.contents.has(p.isin)), offer = etfCard(app)
   const none = what => h('p', null, `Er is nog geen ${what} bekend. ${view.positions.some(p => p.direct) ? 'Vul onderaan de verdeling van je fondsen in.' : 'Je rapport bevat deze verdeling niet.'}`)
   return [
     title,
@@ -124,6 +126,7 @@ export function spreadScreen(app) {
       sectors.length > 0 && stat('Grootste sector', sectors[0].name, pct(sectors[0].share)),
       view.companies.length > 0 && stat('Grootste bedrijf', view.companies[0].name, pct(view.companies[0].total / view.total))),
     view.positions.some(p => !Number.isFinite(p.value)) && h('p', { class: 'msg' }, 'Van sommige fondsen is geen actuele koers; die tellen hier niet mee.'),
+    !fetched && offer,
     card('Regio\u2019s',
       regions.length ? [worldMap(app, regions), h('p', { class: 'hint' }, 'Donkerder = meer van je geld. Tik op een regio voor de herkomst.')] : none('regio'),
       view.regions.length > 0 && rows(app, 'regions', view.regions), gap(view.regions, 'regio')),
@@ -131,8 +134,9 @@ export function spreadScreen(app) {
       sectors.length ? [tiles(app, sectors), h('p', { class: 'hint' }, 'Groter vlak = meer van je geld. Tik op een vlak voor de herkomst.')] : none('sector'),
       view.sectors.length > 0 && rows(app, 'sectors', view.sectors), gap(view.sectors, 'sector')),
     companyCards(app, view),
+    fetched && offer,
     splitCard(app, view),
     fundCards(app, view),
-    h('p', { class: 'hint' }, 'Percentages gaan over al je beleggingen, zonder banksaldo\u2019s. Bij losse aandelen volgt de regio uit de ISIN-code: het land waar het bedrijf is geregistreerd.'),
+    h('p', { class: 'hint' }, 'Percentages gaan over al je beleggingen, zonder banksaldo\u2019s. Van opgehaalde ETF\u2019s zijn sectoren en bedrijven een benadering; landen geeft de dienst niet. Bij losse aandelen volgt de regio uit de ISIN-code: het land waar het bedrijf is geregistreerd.'),
   ]
 }

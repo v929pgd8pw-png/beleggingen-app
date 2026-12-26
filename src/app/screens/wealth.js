@@ -2,7 +2,8 @@
 import { h, button, card } from '../dom.js'
 import { date, isDate, num, parseAmount, pct, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { BANK_TYPES, addBank, bankAccounts, latestBalance, parseBalance, parseRate, removeBalance, removeBank, setBalances, setInterest, setRates, wealth, wealthHistory, chartPoints } from '../bank.js'
+import { BANK_TYPES, addBank, bankAccounts, moneyAccounts, latestBalance, parseBalance, parseRate, removeBalance, removeBank, setBalances, setInterest, setRates, wealth, wealthHistory, chartPoints } from '../bank.js'
+import { cashDoubt, setCashOn } from '../accounts.js'
 import { axisMoney, lineChart } from '../chart.js'
 import { interestOf, savingsInput, savingsPath } from '../savings.js'
 
@@ -15,11 +16,12 @@ function totalCard(app, w, ...more) {
     h('ul', { class: 'lines' }, w.parts.map(p => h('li', null,
       h('span', null, p.name + (p.share == null ? '' : ` (${pct(p.share)})`)), h('strong', null, app.money(p.value))))),
     w.old.length > 0 && h('p', { class: 'hint' }, `Klopt het saldo nog van ${w.old.join(' en ')}? Het is meer dan 45 dagen oud.`),
+    w.oldCash?.length > 0 && h('p', { class: 'hint' }, `${w.oldCash.join(' en ')} is meer dan 45 dagen oud. Lees een nieuw bestand in om het bij te werken.`),
     more)
 }
 
 export function wealthSummary(app) {
-  if (!bankAccounts(app.data).length) return null
+  if (!moneyAccounts(app.data).length) return null
   const w = wealth(app.data, app.today())
   return totalCard(app, w, h('div', { class: 'row' }, button('Saldo\u2019s bekijken en bijwerken', () => app.go('wealth'))))
 }
@@ -65,7 +67,7 @@ async function saveNew(app) {
 
 /** Totale vermogen tot nu toe; ook te zien bij Historie. */
 export function wealthChart(app, { link = false } = {}) {
-  if (!bankAccounts(app.data).length) return null
+  if (!moneyAccounts(app.data).length) return null
   const rows = wealthHistory(app.data, app.today()), hidden = app.state.meta.hide, known = rows.filter(r => r.total != null)
   const hasFile = app.data.sources.length > 0, first = known[0], last = known.at(-1)
   const more = link && h('div', { class: 'row' }, button('Ouder saldo toevoegen', () => { app.ui.open['bank.old'] = true; app.go('wealth') }))
@@ -153,11 +155,26 @@ function growthCard(app) {
     h('div', { class: 'row' }, change))
 }
 
+/** Geld op een Saxo-rekening, uit het bestand; meetellen kan uit. */
+function cashCard(app) {
+  const brokers = app.data.sources.filter(s => s.broker === 'saxo')
+  if (!brokers.length) return null
+  return card('Geld op je beleggingsrekening', brokers.map(s => {
+    if (!s.cash?.balances.length) return h('p', { class: 'msg' }, `Lees het bestand van ${s.name} opnieuw in. Dan telt het geld op die rekening ook mee.`)
+    const last = s.cash.balances.at(-1), doubt = cashDoubt(app.data, s.cash.balances)
+    return [h('ul', { class: 'lines' }, h('li', null, h('span', null, `${s.name}, ${date(last.date)}`), h('strong', null, app.money(last.value)))),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', id: 'cash-' + s.id, checked: s.cash.on, onchange: e => app.update(d => setCashOn(d, s.id, e.target.checked)) }), `Meetellen in je vermogen (${s.name})`),
+      doubt === 'dubbel' && h('p', { class: 'msg' }, s.cash.on ? 'Je hebt ook een banksaldo met Saxo in de naam. Is dat hetzelfde geld, verwijder dat saldo dan; anders telt het dubbel.' : 'Je hebt al een banksaldo met Saxo in de naam. Is dat hetzelfde geld, verwijder dat saldo dan en zet dit vinkje aan.'),
+      doubt === 'onvolledig' && h('p', { class: 'msg bad' }, 'Dit bedrag kan niet kloppen. Waarschijnlijk begint het bestand na je eerste storting.')]
+  }), h('p', { class: 'hint' }, 'Opgeteld uit alle boekingen in het bestand. Vergelijk het één keer met het saldo in Saxo.'))
+}
+
 export function wealthScreen(app) {
   const accounts = bankAccounts(app.data), hidden = app.state.meta.hide
   return [
     h('h1', null, 'Vermogen'),
-    accounts.length > 0 && totalCard(app, wealth(app.data, app.today())),
+    moneyAccounts(app.data).length > 0 && totalCard(app, wealth(app.data, app.today())),
     accounts.length > 0 && card('Je saldo\u2019s',
       h('p', null, 'Pas aan wat veranderd is en bewaar. Klopt alles nog, bewaar dan ook: de datum wordt vandaag.'),
       form(() => saveBalances(app, accounts),
@@ -183,6 +200,7 @@ export function wealthScreen(app) {
         h('ul', { class: 'lines' }, [...a.balances].reverse().map(b => h('li', null, h('span', null, date(b.date)), h('strong', null, app.money(b.value)),
           a.balances.length > 1 && button('Wis', () => confirm(`Saldo van ${a.name} op ${date(b.date)} verwijderen?`) && app.save(removeBalance(app.data, a.id, b.date)), '', { 'aria-label': `Wis saldo van ${a.name} op ${date(b.date)}` })))),
         button('Verwijder', () => confirm(`Rekening "${a.name}" met alle saldo\u2019s verwijderen? Dit kan niet ongedaan worden gemaakt.`) && app.save(removeBank(app.data, a.id)), 'danger', { 'aria-label': `Verwijder bankrekening ${a.name}` }))))),
+    cashCard(app),
     wealthChart(app),
     growthCard(app),
     card('Rekening toevoegen',
@@ -195,7 +213,7 @@ export function wealthScreen(app) {
         draft(app, 'bank.new.type', 'spaar') === 'spaar' && field(app, 'bank.new.rate', 'Rente per jaar (%, mag leeg)', { decimal: true, maxlength: 8, hint: 'Staat op de site of in de app van je bank.' }),
         submit('Rekening toevoegen')),
       message(app, 'bank-new'),
-      h('p', { class: 'hint' }, 'Geld dat nog bij DEGIRO of Saxo op je rekening staat, telt niet mee bij je beleggingen. Wil je het meetellen, voeg het dan hier toe. Bij Auréus telt het al mee.')),
+      h('p', { class: 'hint' }, 'Geld dat nog bij DEGIRO op je rekening staat, telt niet mee bij je beleggingen. Wil je het meetellen, voeg het dan hier toe. Bij Auréus en Saxo gaat dat vanzelf.')),
     h('p', { class: 'hint' }, 'De app haalt niets op bij je bank. Saldo\u2019s blijven op dit apparaat en tellen niet mee in je rendement of volgende aankoop. In de projectie tellen ze wel mee.'),
     button('Naar overzicht', () => app.go('overview'), 'link'),
   ]

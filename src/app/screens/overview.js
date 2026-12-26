@@ -8,6 +8,7 @@ import { comparisonCard } from './compare.js'
 import { combinedOverview, reportedCards } from './accounts.js'
 import { yieldCards } from './yields.js'
 import { addAccountCard, firstFile } from './start.js'
+import { moneyAccounts } from '../bank.js'
 import { wealthSummary, wealthOffer, wealthChart } from './wealth.js'
 
 const UNKNOWN = 'nog niet bekend'
@@ -81,7 +82,7 @@ export function historyScreen(app) {
     h('h1', null, 'Historie'),
     !o.combined && fix(app, o),
     wealthChart(app, { link: true }),
-    card(app.data.bank?.length ? 'Beleggingen: waarde en inleg' : 'Waarde en inleg',
+    card(moneyAccounts(app.data).length ? 'Beleggingen: waarde en inleg' : 'Waarde en inleg',
       chart ?? h('p', null, 'Er zijn nog te weinig gegevens voor een grafiek.'),
       chart && h('p', { class: 'hint' }, 'Raak de grafiek aan of ga eroverheen om een datum af te lezen.'),
       estimated && h('p', { class: 'hint' }, 'Gestippeld = schatting met oudere koersen.'),

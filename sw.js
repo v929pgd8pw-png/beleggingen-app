@@ -6,7 +6,7 @@ const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'src/app/version.js', 'src/app/main.js', 'src/app/dom.js', 'src/app/ui.js', 'src/app/chart.js', 'src/app/format.js',
-  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js', 'src/app/offline.js', 'src/app/bank.js', 'src/app/savings.js', 'src/app/spread.js', 'src/app/yields.js', 'src/import/xlsx.js', 'src/import/saxo.js', 'src/app/screens/yields.js', 'src/app/worldmap.js', 'src/app/screens/spread.js', 'src/app/screens/wealth.js',
+  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js', 'src/app/offline.js', 'src/app/bank.js', 'src/app/savings.js', 'src/app/spread.js', 'src/app/yields.js', 'src/app/etf.js', 'src/app/screens/etf.js', 'src/prices/profile.js', 'src/import/xlsx.js', 'src/import/saxo.js', 'src/app/screens/yields.js', 'src/app/worldmap.js', 'src/app/screens/spread.js', 'src/app/screens/wealth.js',
   'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
   'src/app/screens/projection.js', 'src/app/screens/more.js', 'src/app/screens/compare.js',
   'src/app/screens/accounts.js', 'src/app/screens/companies.js', 'src/app/screens/prices.js', 'src/app/accounts.js',

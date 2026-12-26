@@ -1,6 +1,6 @@
 /**
  * Spreiding over regio's en sectoren, over alle rekeningen. Pure functies.
- * Bronnen, in deze volgorde: eigen invoer per fonds (data.splits), het Auréus-rapport, en bij losse aandelen het land in de ISIN.
+ * Bronnen, in deze volgorde: eigen invoer per fonds (data.splits), opgehaalde ETF-inhoud (etf.js), het Auréus-rapport, en bij losse aandelen het land in de ISIN.
  * Wat niet bekend is blijft 'onbekend' en telt mee in het totaal; er wordt niets opgeschaald of geraden.
  */
 import { companyView, aureusSources, managedPositions } from './model.js'
@@ -71,9 +71,10 @@ export function spreadView(data, today, dataset = null) {
 
   for (const p of view.positions.filter(p => p.direct && Number.isFinite(p.value))) {
     const split = splits[p.isin], home = p.type === 'aandeel' ? REGIONS.find(r => r.id === regionOfIsin(p.isin)) : null
-    const r = own(split?.regions, REGIONS)
-    divide(regions, p.value, r.length ? r : home ? [[home, 1]] : [], p.name)
-    divide(sectors, p.value, own(split?.sectors, SECTORS), p.name)
+    const fund = p.isFund ? view.contents.get(p.isin) : null, area = home ?? REGIONS.find(r => r.id === fund?.region)
+    const r = own(split?.regions, REGIONS), s = own(split?.sectors, SECTORS)
+    divide(regions, p.value, r.length ? r : area ? [[area, 1]] : [], p.name)
+    divide(sectors, p.value, s.length ? s : Object.entries(fund?.sectors ?? {}).map(([id, w]) => [SECTORS.find(k => k.id === id), w]).filter(([k]) => k), p.name)
   }
   for (const src of aureusSources(data)) {
     const parts = list => list.filter(x => x.weight > 0)

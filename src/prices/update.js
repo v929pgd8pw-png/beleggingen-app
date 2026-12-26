@@ -10,14 +10,14 @@ import { eurRates } from './fx.js'
 export const SOURCE = 'koersdienst'
 export const PACE_MS = 12500 // 5 per minuut
 const LOOKUP_PACE_MS = 8000
-const RETRY_MS = 61000
+export const RETRY_MS = 61000
 /** Na deze fouten heeft doorgaan geen zin. */
-const STOP = ['sleutel', 'daglimiet', 'minuutlimiet', 'offline', 'afgebroken']
+export const STOP = ['sleutel', 'daglimiet', 'minuutlimiet', 'offline', 'afgebroken']
 
 /** Fout die alleen dit fonds raakt; de melding is vaste tekst. */
 class Failed extends Error {}
 
-const wait = (ms, signal) => new Promise(resolve => {
+export const wait = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted) return resolve()
   const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
   const timer = setTimeout(done, ms)

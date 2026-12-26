@@ -68,7 +68,7 @@ export async function importSaxo(bytes) {
   }
 
   const trades = [], dividends = new Map()
-  let cash = 0
+  const moves = new Map()
   for (const r of main) {
     const m = moment(r.Transactiedatum), v = moment(r.Valutadatum)
     const row = {
@@ -80,7 +80,7 @@ export async function importSaxo(bytes) {
     if (row.amount === null || !Number.isFinite(row.amount) || !Number.isFinite(row.costs)) { reject(row, 'bedrag', `Regel zonder geldig bedrag: ${row.action}`); continue }
     if (clean(r.Valuta) !== 'EUR') { reject(row, 'valuta', 'Een Saxo-rekening in een andere valuta dan euro wordt niet ondersteund.'); continue }
     if (clean(r['Van derivaat']) === 'Yes') { reject(row, 'transactie', 'Opties en andere derivaten worden niet ondersteund.'); continue }
-    cash += row.amount
+    moves.set(row.date, (moves.get(row.date) ?? 0) + row.amount)
 
     if (row.kind === 'Transactie') {
       const d = details.get(row.id), signed = number(d?.['Traded Quantity']), value = Math.abs(number(d?.['Verhandelde waarde']) ?? 0), price = number(d?.Prijs)
@@ -129,9 +129,15 @@ export async function importSaxo(bytes) {
   activities.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || (a.type === 'SELL') - (b.type === 'SELL'))
   checkOversell(activities, issue)
   return {
-    activities, issues, cash: cents(cash),
+    activities, issues, cash: cashBalances(moves),
     report: { total: main.length, processed: count.processed, ignored, ignoredTotal: Object.values(ignored).reduce((a, b) => a + b, 0), issueRows: count.issue },
   }
+}
+
+/** Geld op de rekening aan het einde van elke dag waarop het verandert. Klopt alleen als het bestand bij de eerste storting begint. */
+function cashBalances(moves) {
+  let sum = 0
+  return [...moves].filter(([, v]) => v).sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, value: cents(sum += v) }))
 }
 
 /** Order-id van de twee regels waarmee een splitsing is weergegeven. */

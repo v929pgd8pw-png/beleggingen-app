@@ -10,6 +10,12 @@ export const OLD_DAYS = 45
 
 /** Gegevens van vóór 0.7.0 hebben dit onderdeel nog niet. */
 export const bankAccounts = data => data.bank ?? []
+/** Geld op een beleggingsrekening, uit het bestand van de aanbieder; telt als saldo mee zolang dat aan staat. */
+export const cashAccounts = data => data.sources.filter(s => s.cash?.on && s.cash.balances.length)
+  .map(s => ({ id: 'geld:' + s.id, name: `Geld bij ${s.name}`, type: 'geld', rate: null, interest: [], balances: s.cash.balances }))
+/** Alles wat als saldo in het vermogen meetelt. */
+export const moneyAccounts = data => [...bankAccounts(data), ...cashAccounts(data)]
+const PART_NAMES = { spaar: 'Spaargeld', betaal: 'Betaalrekeningen', geld: 'Kasgeld' }
 export const latestBalance = account => account.balances.at(-1)
 
 /** Als parseAmount, maar rood staan mag en "2.000" is tweeduizend: een saldo heeft geen drie decimalen. */
@@ -65,7 +71,7 @@ const total = list => Math.round(list.reduce((t, x) => t + x, 0) * 100) / 100
 
 /** Beleggingen plus saldo's. Een onbekende waarde telt nooit als nul: dan staat de rekening in missing. */
 export function wealth(data, today) {
-  const accounts = bankAccounts(data).map(a => ({ id: a.id, name: a.name, type: a.type, ...latestBalance(a) }))
+  const accounts = moneyAccounts(data).map(a => ({ id: a.id, name: a.name, type: a.type, ...latestBalance(a) }))
   const sum = type => total(accounts.filter(a => a.type === type).map(a => a.value))
   let invest = null, missing = [], investDate = null
   if (data.sources.length) {
@@ -76,14 +82,15 @@ export function wealth(data, today) {
   }
   const parts = [
     invest != null && { id: 'beleggingen', name: 'Beleggingen', value: invest },
-    ...Object.keys(BANK_TYPES).filter(t => accounts.some(a => a.type === t)).map(t => ({ id: t, name: t === 'spaar' ? 'Spaargeld' : 'Betaalrekeningen', value: sum(t) })),
+    ...Object.keys(PART_NAMES).filter(t => accounts.some(a => a.type === t)).map(t => ({ id: t, name: PART_NAMES[t], value: sum(t) })),
   ].filter(Boolean)
   const value = parts.length ? total(parts.map(p => p.value)) : null
+  const aged = list => list.filter(a => dayNumber(today) - dayNumber(a.date) > OLD_DAYS).map(a => a.name)
   const positive = value > 0 && parts.every(p => p.value >= 0)
   return {
     value, missing, investDate, accounts,
     parts: parts.map(p => ({ ...p, share: positive ? p.value / value : null })),
-    old: accounts.filter(a => dayNumber(today) - dayNumber(a.date) > OLD_DAYS).map(a => a.name),
+    old: aged(accounts.filter(a => a.type !== 'geld')), oldCash: aged(accounts.filter(a => a.type === 'geld')),
   }
 }
 
@@ -95,7 +102,7 @@ const lastUntil = (list, day) => list.findLast(x => x.date <= day) ?? null
  * volgende; exact = false als er iets geschat of ouder dan OLD_DAYS bij zit. Van beleggingen telt niets ouders mee.
  */
 export function wealthHistory(data, today) {
-  const accounts = bankAccounts(data), hasFile = data.sources.length > 0
+  const accounts = moneyAccounts(data), hasFile = data.sources.length > 0
   if (!accounts.length) return []
   const o = hasFile ? overview(data, today) : null
   const known = (o?.chart ?? []).filter(r => r[1] != null && r[0] <= today).map(r => ({ date: r[0], value: r[1], exact: r[4] }))
@@ -108,17 +115,22 @@ export function wealthHistory(data, today) {
     return r && age(day, r.date) <= OLD_DAYS ? { value: r.value, exact: r.exact && r.date === day } : null
   }
   const bankAt = day => {
-    const list = accounts.map(a => lastUntil(a.balances, day))
-    return list.includes(null) ? null : { value: total(list.map(b => b.value)), exact: list.every(b => age(day, b.date) <= OLD_DAYS) }
+    const list = accounts.map(a => {
+      const b = lastUntil(a.balances, day)
+      // geld uit een bestand is op elke dag bekend: vóór de eerste storting nul, en tussen twee boekingen gelijk
+      if (a.type === 'geld') return { value: b?.value ?? 0, exact: day <= latestBalance(a).date || age(day, latestBalance(a).date) <= OLD_DAYS }
+      return b && { value: b.value, exact: age(day, b.date) <= OLD_DAYS }
+    })
+    return list.includes(null) ? null : { value: total(list.map(b => b.value)), exact: list.every(b => b.exact) }
   }
-  const days = [...new Set([...known.map(r => r.date), ...accounts.flatMap(a => a.balances.map(b => b.date)), today])].filter(d => d <= today).sort()
+  const days = [...new Set([...known.map(r => r.date), ...accounts.filter(a => a.type !== 'geld').flatMap(a => a.balances.map(b => b.date)), today])].filter(d => d <= today).sort()
   const rows = days.map(date => {
     const i = investAt(date), b = bankAt(date)
     return { date, invest: i?.value ?? null, bank: b?.value ?? null, total: i && b ? total([i.value, b.value]) : null, exact: !!(i?.exact && b?.exact) }
   })
   // de stand van vandaag is dezelfde als die bovenaan het scherm
   const now = wealth(data, today), last = rows.at(-1)
-  if (last && now.value != null && !now.missing.length) Object.assign(last, { invest: total([now.value, -last.bank]), total: now.value, exact: !now.old.length })
+  if (last && now.value != null && !now.missing.length) Object.assign(last, { invest: total([now.value, -last.bank]), total: now.value, exact: !now.old.length && !now.oldCash.length })
   return rows.filter(r => r.invest != null || r.bank != null)
 }
 

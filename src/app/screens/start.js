@@ -3,7 +3,7 @@ import { h, button, card } from '../dom.js'
 import { date } from '../format.js'
 import { filePicker, message } from '../ui.js'
 import { lessCoverage, issueSummary, heldPositions } from '../model.js'
-import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES, providerOf } from '../accounts.js'
+import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES, providerOf, cashDoubt } from '../accounts.js'
 import { ImportError } from '../../import/degiro.js'
 import { aureusPoints } from '../../engine/portfolio.js'
 
@@ -125,14 +125,19 @@ async function keep(app, p) {
   app.say('import', 'Bewaard. Controleer het volgende bestand.')
 }
 
-function degiroFacts(app, p) {
+const CASH_TEXT = {
+  mee: 'Dit telt mee in je totale vermogen, niet in je rendement.', uit: 'Dit telt niet mee; dat heb je uitgezet bij Vermogen.',
+  dubbel: 'Je hebt al een banksaldo met Saxo in de naam. Daarom telt dit niet vanzelf mee; bij Vermogen kun je het aanzetten.',
+  onvolledig: 'Dit bedrag kan niet kloppen, waarschijnlijk begint het bestand na je eerste storting. Daarom telt het niet mee.',
+}
+function degiroFacts(app, p, old) {
   const count = type => p.data.activities.filter(a => a.type === type).length
   return [
     h('li', null, `Periode: ${date(p.data.first)} tot en met ${date(p.data.last)}`),
     h('li', null, `${count('BUY') + count('SELL')} aankopen en verkopen`),
     h('li', null, `${count('DIVIDEND')} keer dividend`),
     h('li', null, `${heldPositions({ sources: [{ kind: 'degiro', import: p.data }] }, app.today()).length} fondsen of aandelen in bezit`),
-    p.cash != null && h('li', null, `Geld op de rekening volgens dit bestand: ${app.money(p.cash)}. Dit telt niet mee bij je beleggingen; voeg het toe bij Banksaldo\u2019s als je het wilt meetellen.`),
+    p.cash?.length > 0 && h('li', null, `Geld op de rekening volgens dit bestand: ${app.money(p.cash.at(-1).value)} op ${date(p.cash.at(-1).date)}. ${CASH_TEXT[old?.cash && !old.cash.on ? 'uit' : old?.cash ? 'mee' : cashDoubt(app.data, p.cash) ?? 'mee']}`),
   ]
 }
 
@@ -154,7 +159,7 @@ function preview(app, p) {
   const issues = p.kind !== 'aureus' ? issueSummary(p.data.issues) : p.data.issues.map(i => ({ serious: i.severity === 'blokkerend', text: i.message, count: 1, details: [] }))
   const id = `import-${p.key}`
   return card(`${KIND_NAMES[p.kind]}: ${p.file}`,
-    h('ul', { class: 'facts' }, p.kind !== 'aureus' ? degiroFacts(app, p) : aureusFacts(app, p)),
+    h('ul', { class: 'facts' }, p.kind !== 'aureus' ? degiroFacts(app, p, old) : aureusFacts(app, p)),
     issues.length ? [h('h3', null, 'Let op'), h('ul', null, issues.map(i => h('li', { class: i.serious ? 'bad' : '' },
       `${i.text}${i.details.length ? ` (${i.count}×)` : ''}`, i.details.length > 0 && h('details', null, h('summary', null, 'Details'), i.details.map(d => h('p', { class: 'hint' }, d))))))] : h('p', null, 'Alles is goed gelezen.'),
     issues.some(i => i.serious) && h('p', { class: 'msg bad' }, 'Door de ernstige meldingen kunnen waarde en rendement niet worden berekend.'),

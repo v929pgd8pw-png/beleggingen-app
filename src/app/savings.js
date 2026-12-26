@@ -4,7 +4,7 @@
  * save = {start, rate, pay, fixed}: spaargeld nu, rente in % per jaar, inleg per maand, saldo zonder rente en inleg.
  */
 import { allowance, pathOf, resultTax } from './projection.js'
-import { bankAccounts, latestBalance } from './bank.js'
+import { moneyAccounts, latestBalance } from './bank.js'
 
 /** Forfait banktegoeden 2026, voorlopig (definitief begin 2027); ook gebruikt voor 2027 en 2028. */
 export const SAVINGS_FORFAIT = 1.28
@@ -12,11 +12,11 @@ export const NO_SAVINGS = { start: 0, rate: 0, pay: 0, fixed: 0 }
 
 /** Stand van nu. rate is het gemiddelde, gewogen naar saldo; zonder rente telt een rekening als 0%. */
 export function savingsNow(data) {
-  const accounts = bankAccounts(data).map(a => ({ ...a, value: latestBalance(a).value }))
+  const accounts = moneyAccounts(data).map(a => ({ ...a, value: latestBalance(a).value }))
   const saving = accounts.filter(a => a.type === 'spaar' && a.value >= 0), rest = accounts.filter(a => !saving.includes(a))
   const sum = list => list.reduce((t, a) => t + a.value, 0), start = sum(saving)
   return {
-    start, fixed: sum(rest), count: accounts.length,
+    start, fixed: sum(rest), count: accounts.length, cash: accounts.some(a => a.type === 'geld'),
     rate: start > 0 ? saving.reduce((t, a) => t + a.value * (a.rate ?? 0), 0) / start : saving.length ? saving.reduce((t, a) => t + (a.rate ?? 0), 0) / saving.length : 0,
     noRate: saving.filter(a => a.rate == null).map(a => a.name),
   }

@@ -84,7 +84,7 @@ export async function readFile(bytes, at) {
   if (isZip(bytes)) {
     const read = await importSaxo(bytes), data = makeImport(read, at)
     checkSize(data)
-    return { kind: 'saxo', data, cash: read.cash }
+    return { kind: 'saxo', data, cash: read.cash.slice(-LIMITS.activities) }
   }
   const data = makeImport(importAccount(new TextDecoder('utf-8').decode(bytes)), at)
   checkSize(data)
@@ -158,6 +158,18 @@ export function defaultName(sources, file) {
   return name
 }
 
+/**
+ * Waarom geld op de rekening niet vanzelf meetelt: 'dubbel' (al ingevuld als banksaldo) of 'onvolledig' (lang of aan het einde negatief,
+ * dus het bestand begint niet bij de eerste storting). null = telt mee.
+ */
+export function cashDoubt(data, balances) {
+  if ((data.bank ?? []).some(a => /saxo/i.test(a.name))) return 'dubbel'
+  const span = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5
+  // een dag of wat negatief hoort bij een aankoop vlak voor een verkoop
+  return balances.some((b, i) => b.value < -1 && (!balances[i + 1] || span(b.date, balances[i + 1].date) > 14)) ? 'onvolledig' : null
+}
+export const setCashOn = (data, id, on) => ({ ...data, sources: data.sources.map(s => s.id === id && s.cash ? { ...s, cash: { ...s.cash, on } } : s) })
+
 /** target = id van een bestaande rekening, of '' voor een nieuwe. -> {data} of {error}. */
 export function addFile(data, file, target, name, newId = () => crypto.randomUUID()) {
   const old = data.sources.find(s => s.id === target && providerOf(s) === file.kind)
@@ -168,7 +180,10 @@ export function addFile(data, file, target, name, newId = () => crypto.randomUUI
     const merged = mergeAureus(old ?? null, { id, name: label, ...file.data })
     if (merged.error) return merged
     source = { ...merged.source, id, name: label }
-  } else source = { id, kind: 'degiro', ...(file.kind === 'degiro' ? {} : { broker: file.kind }), name: label, import: file.data }
+  } else source = {
+    id, kind: 'degiro', ...(file.kind === 'degiro' ? {} : { broker: file.kind, ...(file.cash ? { cash: { on: old?.cash?.on ?? cashDoubt(data, file.cash) === null, balances: file.cash } } : {}) }),
+    name: label, import: file.data,
+  }
   const sources = old ? data.sources.map(s => s.id === id ? source : s) : [...data.sources, source]
   return { data: { ...data, sources }, id }
 }

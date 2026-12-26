@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { importSaxo } from '../src/import/saxo.js'
 import { readXlsx } from '../src/import/xlsx.js'
-import { readFile, addFile, providerOf, suggestTarget, defaultName } from '../src/app/accounts.js'
+import { readFile, addFile, providerOf, cashDoubt, setCashOn, suggestTarget, defaultName } from '../src/app/accounts.js'
 import { computePositions } from '../src/engine/positions.js'
 import { emptyData, overview, priceProblems, heldPositions } from '../src/app/model.js'
+import { addBank, wealth, wealthHistory } from '../src/app/bank.js'
+import { savingsInput } from '../src/app/savings.js'
 import { yields } from '../src/app/yields.js'
 import { validateData } from '../src/storage/validate.js'
 import { saxoReport, workbook, zip, FUNDS } from './fixtures/saxo.mjs'
@@ -25,7 +27,7 @@ test('Saxo: aankopen, verkopen, kosten, dividend en rente in euro', async () => 
   assert.equal(r.issues.filter(i => i.code === 'overgeboekt').length, 2)
   assert.deepEqual(pick(r, 'DIVIDEND').map(a => [a.date, a.valueInBaseCurrency]), [['2030-07-01', 30]])
   assert.deepEqual([pick(r, 'FEE')[0].valueInBaseCurrency, pick(r, 'INTEREST')[0].valueInBaseCurrency], [12.5, 1.25])
-  assert.equal(r.cash, 16309.75)
+  assert.deepEqual([r.cash[0], r.cash.at(-1), r.cash.length], [{ date: '2030-01-02', value: 20000 }, { date: '2030-11-01', value: 16309.75 }, 10])
   assert.equal(bought.name, 'Proef Dollar Inc.'); assert.equal(pick(r, 'SELL', FUNDS.world)[0].name, 'Proef Wereld & Co <ETF>')
 })
 
@@ -96,4 +98,34 @@ test('Saxo: een splitsing maakt opgehaalde koersen niet verdacht', async () => {
   data.prices = [['2030-07-26', 209], ['2030-08-02', 8.5]].map(([date, price]) => ({ isin: FUNDS.split, date, price, source: 'koersdienst', currency: 'EUR', rate: 1 }))
   data.quotes = { ...data.quotes, splits: [{ isin: FUNDS.split, date: '2030-08-01', factor: 25 }] }
   assert.deepEqual([priceProblems(data).wrong.size, priceProblems(data).splits.length], [0, 0])
+})
+
+test('Saxo: geld op de rekening telt mee in het vermogen, niet in het rendement; uitzetten kan en blijft', async () => {
+  const f = await readFile(saxoReport(), ''), T = '2030-11-20'
+  let { data } = addFile(emptyData(), f, '', '')
+  data.prices = [[FUNDS.world, 60], [FUNDS.split, 8], [FUNDS.moved, 30]].map(([isin, price]) => ({ isin, date: T, price }))
+  const invest = overview(data, T).value, w = wealth(data, T), id = data.sources[0].id
+  assert.deepEqual([w.value, w.parts.map(p => p.id)], [invest + 16309.75, ['beleggingen', 'geld']])
+  const h = wealthHistory(data, T)
+  assert.deepEqual([h.at(-1).total, h.at(-1).exact], [w.value, true])
+  assert.ok(h.every(r => r.bank !== null) && h.some(r => r.date.startsWith('2030-03') && r.bank === 12099))
+  assert.deepEqual([savingsInput(data).save.fixed, savingsInput(data).save.start], [16309.75, 0])
+  assert.deepEqual(wealth(data, '2031-03-01').oldCash, ['Geld bij Saxo'])
+  const off = setCashOn(data, id, false)
+  assert.deepEqual(wealth(off, T).parts.map(p => p.id), ['beleggingen'])
+  assert.equal(addFile(off, f, id, '').data.sources[0].cash.on, false)
+  assert.equal(overview(off, T).returns.value, overview(data, T).returns.value)
+  assert.deepEqual(validateData(structuredClone(data)).sources, data.sources)
+  const { cash, ...before } = data.sources[0]
+  assert.deepEqual(validateData({ ...data, sources: [before] }).sources, [before])
+})
+
+test('Saxo: geld telt niet vanzelf mee als het al is ingevuld of niet kan kloppen', async () => {
+  const f = await readFile(saxoReport(), '')
+  const own = addBank(emptyData(), { name: 'Saxo kasgeld', type: 'betaal', value: 5 }, '2030-11-20').data
+  assert.equal(addFile(own, f, '', '').data.sources[0].cash.on, false)
+  const late = await readFile(saxoReport({ edit: l => l.slice(1) }), '')
+  assert.equal(addFile(emptyData(), late, '', '').data.sources[0].cash.on, false)
+  assert.equal(cashDoubt(emptyData(), [{ date: '2030-01-01', value: 10 }, { date: '2030-01-05', value: -50 }, { date: '2030-01-07', value: 10 }]), null)
+  assert.equal(cashDoubt(emptyData(), [{ date: '2030-01-05', value: -50 }, { date: '2030-02-07', value: 10 }]), 'onvolledig')
 })

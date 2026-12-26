@@ -9,13 +9,14 @@ import { combine, monthlyPortfolio, degiroAccount, aureusAccount, aureusSummary,
 import { exposures, normalise } from '../engine/companies.js'
 import { addFile, CASH_NAME } from './accounts.js'
 import { mergePrices, SOURCE } from '../prices/update.js'
+import { sameName } from '../prices/symbols.js'
 import { emptyQuotes } from '../storage/upgrade.js'
 
 export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {},
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} },
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 
@@ -470,8 +471,7 @@ function contentsOf(source, position) {
 }
 
 /**
- * Belangen per bedrijf over alle rekeningen. dataset = {isin: {lines, source, asOf, proxyOf}} met fondsinhoud,
- * of niets: die bestanden zijn er nog niet.
+ * Belangen per bedrijf over alle rekeningen. dataset = {isin: {lines, source, asOf, proxyOf}} met fondsinhoud (etf.js), of niets.
  */
 export function companyView(data, today, dataset = null) {
   const names = fundNames(data), contents = new Map(), positions = []
@@ -495,7 +495,14 @@ export function companyView(data, today, dataset = null) {
     const cash = src.positions.filter(p => p.cash).reduce((t, p) => t + p.value, 0)
     if (cash) positions.push({ isin: `a:${src.id}:cash`, name: `${CASH_NAME} (${src.name})`, value: cash, isFund: true })
   }
-  const result = exposures(positions, contents)
+  // een los aandeel dat ook in een ETF zit: zelfde beurssymbool én dezelfde naam
+  const tickers = new Map(), aliases = {}
+  for (const fund of Object.values(dataset ?? {})) for (const l of fund.lines) if (l.ticker && !tickers.has(l.ticker)) tickers.set(l.ticker, l.name)
+  for (const p of positions.filter(p => !p.isFund)) {
+    const s = data.symbols[p.isin], name = s?.confirmed ? tickers.get(s.symbol) : null
+    if (name && (sameName(s.name, name) || sameName(p.name, name))) aliases[p.isin] = name
+  }
+  const result = exposures(positions, contents, aliases)
   return { ...result, positions, contents, names: new Map(positions.map(p => [p.isin, p.name])) }
 }
 

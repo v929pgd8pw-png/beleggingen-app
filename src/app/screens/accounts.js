@@ -46,7 +46,7 @@ export function combinedOverview(app, o) {
             : p.value == null ? 'Geen actuele waarde'
               : `Waarde op ${date(p.asOf)}${p.old ? ' · verouderd, telt niet mee in het totaal' : ''}`)),
         h('div', { class: 'right' }, h('strong', null, money(p.value)), h('p', { class: 'hint' }, `resultaat ${money(p.result)}`))))),
-      hasAureus && hasDegiro && h('p', { class: 'hint' }, `Bij Auréus telt het geld op de rekening mee, bij ${brokerNames(app.data)} niet.`),
+      hasAureus && hasDegiro && h('p', { class: 'hint' }, `In dit totaal telt bij Auréus het geld op de rekening mee, bij ${brokerNames(app.data)} niet.`),
       c.parts.some(p => p.kind === 'degiro' && !p.current) && h('div', { class: 'row' },
         button('Koersen ophalen', () => app.go('quotes')), button('Waarden bijwerken', () => app.go('update')))),
     h('dl', { class: 'stats' },

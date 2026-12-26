@@ -1,4 +1,5 @@
 /** Opstarten, navigatie en de ene plek waar toestand wordt gewijzigd. */
+import { etfContents } from './etf.js'
 import { h, icon, button } from './dom.js'
 import { forget } from './ui.js'
 import { money, localDate } from './format.js'
@@ -40,8 +41,8 @@ export const app = {
   today: () => localDate(),
   /** Koersreeks [{date, value}] van de benchmark in euro, als die is opgehaald. */
   benchmarkSeries: () => app.data.benchmark.length ? app.data.benchmark : null,
-  /** Fondsinhoud van gewone ETF's ({isin: {lines, source, asOf, proxyOf}}); die bestanden zijn er nog niet. */
-  holdings: () => null,
+  /** Opgehaalde inhoud van gewone ETF's, bij benadering; null als er niets is. */
+  holdings: () => etfContents(app.data),
   /** De sleutel staat los van de gegevens; in het voorbeeld is er geen. */
   getKey: () => store.getKey(),
   async setKey(key) { await store.setKey(key); this.ui.hasKey = !!key },

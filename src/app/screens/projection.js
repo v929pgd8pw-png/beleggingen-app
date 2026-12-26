@@ -232,7 +232,7 @@ export function projectionScreen(app) {
           line('Beleggingen', whole(gross.paths[1].at(-1) - view.saved - s.fixed)),
           line('Spaargeld', whole(view.saved)),
           line('waarvan rente', whole(interestOf(s, years))),
-          s.fixed !== 0 && line('Betaalrekeningen (blijft gelijk)', whole(s.fixed))),
+          s.fixed !== 0 && line(`${m.savings.now.cash ? 'Ander geld' : 'Betaalrekeningen'} (blijft gelijk)`, whole(s.fixed))),
       ],
     ]
   }
@@ -358,7 +358,7 @@ export function projectionScreen(app) {
       m.savings.any && tick('pro-savings', 'Spaargeld en betaalrekeningen meerekenen', f.savings !== false, v => save({ savings: v })),
       number('savepay', 'Inleg per maand sparen (euro)', f.savePay ?? null, 1e6, v => save({ savePay: v, ...(v ? { savings: true } : {}) }), { secret: true, hint: 'Wat je elke maand op je spaarrekening zet. Leeg = niets.' }),
       m.savings.now.count > 0
-        ? h('p', { class: 'hint' }, `Spaargeld nu: ${whole(m.savings.now.start)}. Betaalrekeningen: ${whole(m.savings.now.fixed)}; die blijven gelijk.`)
+        ? h('p', { class: 'hint' }, `Spaargeld nu: ${whole(m.savings.now.start)}. ${m.savings.now.cash ? 'Betaalrekeningen en geld op je beleggingsrekening' : 'Betaalrekeningen'}: ${whole(m.savings.now.fixed)}; die blijven gelijk.`)
         : h('p', null, 'Je hebt nog geen banksaldo ingevuld. Doe dat om je hele vermogen in de projectie te zien.'),
       h('div', { class: 'row' }, button(m.savings.now.count ? 'Saldo\u2019s en rente bijwerken' : 'Banksaldo toevoegen', () => app.go('wealth')))),
     card('Netto: wat je overhoudt',

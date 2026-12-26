@@ -12,7 +12,7 @@ export function companyCards(app, view) {
   const nameOf = key => view.names.get(key) ?? key
   const parts = c => [...(c.direct > 0 ? [[DIRECT, c.direct]] : []), ...Object.entries(c.via)]
   if (!view.companies.length) return card('Bedrijven',
-    h('p', null, 'Nog geen bedrijven bekend. Losse aandelen verschijnen hier zodra ze hieronder als aandeel staan. Van gewone ETF\u2019s kent de app de inhoud nog niet.'))
+    h('p', null, 'Nog geen bedrijven bekend. Losse aandelen verschijnen hier zodra ze hieronder als aandeel staan. Van je ETF\u2019s kun je op dit scherm de inhoud ophalen.'))
   const top = view.companies.slice(0, TOP), max = top[0].total
   // vaste kleur per herkomst: de drie grootste over alle bedrijven, de rest grijs
   const sums = new Map()

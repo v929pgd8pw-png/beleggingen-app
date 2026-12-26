@@ -44,7 +44,7 @@ verzoeken doen naar precies drie diensten (ook de Content-Security-Policy staat 
 
 | Dienst | Krijgt |
 | --- | --- |
-| Alpha Vantage | beurssymbool, sleutel, IP-adres |
+| Alpha Vantage | beurssymbool (ook van de Amerikaanse ETF waarmee de inhoud wordt benaderd), sleutel, IP-adres |
 | Twelve Data | ISIN-code, IP-adres |
 | Frankfurter | valutacode en jaar, IP-adres |
 
@@ -75,6 +75,8 @@ De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
 - Rendement wordt alleen getoond op exacte waarderingen (elke koers hooguit 10 dagen oud, ook rond feestdagen), anders leeg.
 - Kostbasis is gemiddelde kostprijs inclusief aankoopkosten.
 - Bedrijfsgebeurtenissen (split, fusie, ISIN-wijziging) worden niet verwerkt en blokkeren de cijfers.
+- Inhoud van ETF's (`src/app/etf.js`, `src/prices/profile.js`): de gebruiker kiest per fonds een index; bedrijven en sectoren komen van een
+  Amerikaanse ETF op dezelfde soort index en heten overal een benadering. Landen geeft de dienst niet.
 - Koersen: zelf invullen, of automatisch met een eigen sleutel van Alpha Vantage. Een automatisch gekozen symbool telt
   pas na bevestiging. Koersen die meer dan 40% van je eigen transactieprijs afwijken, of die bij een splitsing horen die
   niet in je bestand staat, worden niet gebruikt. Een eigen koers gaat altijd voor. Yahoo wordt niet automatisch bevraagd.

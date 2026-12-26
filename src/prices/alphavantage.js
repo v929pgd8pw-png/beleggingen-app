@@ -106,13 +106,19 @@ export function detectSplits(rows) {
   return out
 }
 
-/** -> {symbol, rows: [{date, close, adjusted, dividend}] oplopend, splits}. close is niet voor splitsingen gecorrigeerd. */
-export async function weekly(symbol, key, { now = new Date(), ...options } = {}) {
+/** Eén vraag aan de dienst; meldingen worden een PriceError. */
+export async function ask(name, symbol, key, options) {
   if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) fail('onbekend')
   if (typeof key !== 'string' || !KEY.test(key)) fail('sleutel')
-  const body = await getJson(`${URL_BASE}?${new URLSearchParams({ function: 'TIME_SERIES_WEEKLY_ADJUSTED', symbol, apikey: key })}`, options)
+  const body = await getJson(`${URL_BASE}?${new URLSearchParams({ function: name, symbol, apikey: key })}`, options)
   if (!plain(body)) fail()
   serviceError(body)
+  return body
+}
+
+/** -> {symbol, rows: [{date, close, adjusted, dividend}] oplopend, splits}. close is niet voor splitsingen gecorrigeerd. */
+export async function weekly(symbol, key, { now = new Date(), ...options } = {}) {
+  const body = await ask('TIME_SERIES_WEEKLY_ADJUSTED', symbol, key, options)
   const meta = body['Meta Data'], series = body['Weekly Adjusted Time Series']
   if (!plain(meta) || !plain(series) || String(meta['2. Symbol']).toUpperCase() !== symbol) fail()
   const dates = Object.keys(series).sort()

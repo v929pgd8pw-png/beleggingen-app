@@ -171,6 +171,10 @@ function stub(u) {
   }
   if (u.hostname === 'api.frankfurter.dev') return { base: 'EUR', rates: {} }
   const symbol = u.searchParams.get('symbol')
+  if (u.searchParams.get('function') === 'ETF_PROFILE') return {
+    last_updated: new Date().toISOString().slice(0, 10), sectors: [{ sector: 'INFORMATION TECHNOLOGY', weight: '0.55' }, { sector: 'FINANCIALS', weight: '0.35' }],
+    holdings: [['PCH', 'PROEFCHIPS INC CLASS A', '0.6'], ['n/a', 'PROEFVERZEKERAAR NV', '0.3'], ['n/a', 'CASH', '0.1']].map(([symbol, description, weight]) => ({ symbol, description, weight })),
+  }
   return { 'Meta Data': { '2. Symbol': symbol }, 'Weekly Adjusted Time Series': weeks(symbol === 'VWCE.DEX' ? i => 100 + i * 0.2 : PRICES[Number(symbol[4])]) }
 }
 
@@ -737,6 +741,14 @@ try {
   await see('Voorbeeld Chips')
   await see('Nog niet bekend')
   await widths('bedrijven')
+  await js(`(() => { const el = document.getElementById(${q('etf-' + DEMO_FUNDS[0].isin)}); el.value = 'wereld'; el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await click('Inhoud ophalen')
+  await see('De inhoud is opgehaald.')
+  await see('Via ACWI: 90% bekend')
+  await see('PROEFCHIPS INC')
+  await see('benadering via ACWI')
+  assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
+  await widths('bedrijven-etf')
   await click('Volgende aankoop')
   await click('Verdeling instellen')
   await click('Elke positie een eigen groep')
@@ -758,13 +770,29 @@ try {
     const u = new URL(url), params = [...u.searchParams].filter(([k]) => k !== 'apikey')
     assert.ok(method === 'GET' && !body, url)
     assert.equal([...u.searchParams.keys()].sort().join(), allowed[u.hostname], u.hostname)
-    for (const [k, v] of params) assert.ok(k === 'function' ? v === 'TIME_SERIES_WEEKLY_ADJUSTED' : /^(XFDEMO[A-Z0-9]{6}|DEMO\d\.DEX|VWCE\.DEX)$/.test(v), `${k}=${v}`)
+    for (const [k, v] of params) assert.ok(k === 'function' ? /^(TIME_SERIES_WEEKLY_ADJUSTED|ETF_PROFILE)$/.test(v) : /^(ACWI|XFDEMO[A-Z0-9]{6}|DEMO\d\.DEX|VWCE\.DEX)$/.test(v), `${k}=${v}`)
   }
-  assert.equal(calls.filter(r => r.url.includes('alphavantage')).length, 4)
+  assert.equal(calls.filter(r => r.url.includes('alphavantage')).length, 5)
   await reload()
   await sleep(1500)
   assert.equal(requests.filter(r => SERVICES.some(h => r.url.startsWith(`https://${h}/`))).length, calls.length, 'hooguit een keer per dag')
   step(`koersdiensten: ${calls.length} verzoeken, zonder aantallen, bedragen of namen; niet nog eens op dezelfde dag`)
+
+  await click('Bestanden inlezen')
+  await upload('#import-saxo', xlsxFile)
+  await see('Dit telt mee in je totale vermogen')
+  await click('Bewaren')
+  await see('Kasgeld')
+  await click('Saldo\u2019s bekijken en bijwerken')
+  await see('Geld op je beleggingsrekening')
+  await see('Geld bij Saxo is meer dan 45 dagen oud')
+  await widths('vermogen-saxo')
+  await js(`document.querySelector('[id^="cash-"]').click()`)
+  await until(`!document.querySelector('#app').innerText.includes('Kasgeld')`, 'kasgeld telt niet meer mee')
+  await js(`document.querySelector('[id^="cash-"]').click()`)
+  await see('Kasgeld')
+  await click('Overzicht')
+  step('Saxo toegevoegd: geld op de rekening telt mee en kan uit')
 
   const override = { 'src/app/version.js': "self.APP_VERSION = '9.9.9-test'\n" }
   await stopServer()

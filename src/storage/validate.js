@@ -6,6 +6,7 @@ import { upgradeData } from './upgrade.js'
 import { LIMITS } from '../app/accounts.js'
 import { MAX_SUM, NONE, REGIONS, SECTORS } from '../app/spread.js'
 import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
+import { INDEXES } from '../app/etf.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -89,7 +90,11 @@ const aureus = obj({
   results: v => v === undefined ? undefined : list(obj({ year, name, from: date, asOf: date, begin: num, result: num, income: num, end: num }), LIMITS.positions * 20)(v),
 })
 const transactions = { id: str(60), kind: oneOf('degiro'), name: str(40), import: imported }
-const withBroker = obj({ ...transactions, broker: oneOf('saxo') }), withoutBroker = obj(transactions)
+// cash ontbreekt bij een Saxo-bestand dat vóór 0.13.0 is ingelezen
+const cash = obj({ on: bool, balances: v => list(obj({ date, value: num }), LIMITS.activities)(v) })
+const saxo = obj({ ...transactions, broker: oneOf('saxo'), cash: v => v === undefined ? undefined : cash(v) })
+const withBroker = v => { const s = saxo(v); if (s.cash === undefined) delete s.cash; return s }
+const withoutBroker = obj(transactions)
 const degiro = v => plain(v) && Object.hasOwn(v, 'broker') ? withBroker(v) : withoutBroker(v)
 const source = v => plain(v) && v.kind === 'aureus' ? aureus(v) : degiro(v)
 
@@ -105,6 +110,10 @@ const weights = kinds => v => {
   const clean = map(oneOf(...kinds.map(k => k.id), NONE.id), range(0, 100), 20)(v)
   return Object.values(clean).reduce((t, x) => t + x, 0) <= MAX_SUM + 1e-6 ? clean : fail()
 }
+
+const holding = v => Array.isArray(v) && v.length === 3 ? [str(120)(v[0]), range(0, 1)(v[1]), str(10)(v[2])] : fail()
+const profile = obj({ at: date, asOf: date, lines: list(holding, 6000), sectors: map(oneOf(...SECTORS.map(s => s.id)), range(0, 1.05), 20) })
+const etf = obj({ picks: map(isin, oneOf('', ...INDEXES.map(i => i.id)), 1000), profiles: map(oneOf(...INDEXES.flatMap(i => i.symbols)), profile, 20) })
 
 const shape = obj({
   sources: list(source, LIMITS.sources),
@@ -125,6 +134,8 @@ const shape = obj({
   types: map(isin, oneOf('aandeel', 'fonds'), 1000),
   // ontbreekt in gegevens van vóór 0.10.0; procenten per fonds, samen hooguit 100 (plus afronding)
   splits: v => v === undefined ? {} : map(isin, obj({ regions: weights(REGIONS), sectors: weights(SECTORS) }), 500)(v),
+  // ontbreekt in gegevens van vóór 0.13.0
+  etf: v => v === undefined ? { picks: {}, profiles: {} } : etf(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

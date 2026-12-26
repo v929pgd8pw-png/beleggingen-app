@@ -6,13 +6,14 @@ import { needsBackupReminder, emptyState } from './model.js'
 import { demoState } from './demo.js'
 import { install } from './offline.js'
 import { createStore, idbBackend, memoryBackend } from '../storage/db.js'
-import { welcome, importScreen } from './screens/start.js'
+import { welcome, importScreen, firstFile } from './screens/start.js'
 import { overviewScreen, historyScreen } from './screens/overview.js'
 import { updateScreen } from './screens/update.js'
 import { groupsScreen } from './screens/groups.js'
 import { projectionScreen } from './screens/projection.js'
 import { moreScreen, restoreScreen } from './screens/more.js'
 import { datesScreen } from './screens/accounts.js'
+import { wealthScreen } from './screens/wealth.js'
 import { quotesScreen, fetchQuotes } from './screens/prices.js'
 
 const TABS = [
@@ -20,7 +21,9 @@ const TABS = [
   ['groups', 'Volgende aankoop', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
   ['more', 'Meer', 'more', moreScreen],
 ]
-const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen }
+const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen, wealth: wealthScreen }
+/** Alleen banksaldo's: deze schermen hebben eerst een beleggingsbestand nodig. */
+const NEED_FILE = ['history', 'groups', 'projection']
 
 const real = createStore(idbBackend())
 let store = real, queue = Promise.resolve()
@@ -143,9 +146,9 @@ function banners() {
 }
 
 export function render() {
-  const route = app.ui.route, hasData = app.data.sources.length > 0
+  const route = app.ui.route, hasFile = app.data.sources.length > 0, hasData = hasFile || app.data.bank?.length > 0
   const tab = TABS.find(t => t[0] === route)
-  const screen = PAGES[route] ?? (hasData ? (tab ?? TABS[0])[3] : welcome)
+  const screen = PAGES[route] ?? (hasData && !hasFile && NEED_FILE.includes(route) ? firstFile : hasData ? (tab ?? TABS[0])[3] : welcome)
   const root = document.getElementById('app')
   const active = document.activeElement, focused = active?.id, caret = [active?.selectionStart, active?.selectionEnd]
   root.className = hasData ? 'with-nav' : ''

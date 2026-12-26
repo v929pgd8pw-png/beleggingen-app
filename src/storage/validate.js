@@ -4,6 +4,7 @@ import { isDate, validIsin } from '../app/format.js'
 import { defaultForecast, HORIZONS, RATE_MIN, RATE_MAX } from '../app/projection.js'
 import { upgradeData } from './upgrade.js'
 import { LIMITS } from '../app/accounts.js'
+import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -89,6 +90,9 @@ const price = v => plain(v) && Object.hasOwn(v, 'source')
   ? obj({ isin, date, price: positive, source: oneOf('koersdienst'), currency: check(c => typeof c === 'string' && /^[A-Z]{3}$/.test(c)), rate: positive })(v)
   : obj({ isin: str(), date, price: positive })(v)
 
+const balances = list(obj({ date, value: range(-BANK_LIMITS.value, BANK_LIMITS.value) }), BANK_LIMITS.balances)
+const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), balances: v => v?.length ? balances(v) : fail() })
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -106,6 +110,8 @@ const shape = obj({
     splits: list(obj({ isin, date, factor: positive }), 500),
   }),
   types: map(isin, oneOf('aandeel', 'fonds'), 1000),
+  // ontbreekt in gegevens van vóór 0.7.0
+  bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })
 
 export function validateData(data) {
@@ -113,5 +119,7 @@ export function validateData(data) {
   if (clean.groups.length && validateGroups(clean.groups, clean.exclude).length) fail()
   const ids = new Set(clean.sources.map(s => s.id))
   if (ids.size !== clean.sources.length || clean.totals.some(t => !ids.has(t.source))) fail()
+  if (new Set(clean.bank.map(a => a.id)).size !== clean.bank.length) fail()
+  for (const a of clean.bank) a.balances.sort((x, y) => x.date.localeCompare(y.date))
   return clean
 }

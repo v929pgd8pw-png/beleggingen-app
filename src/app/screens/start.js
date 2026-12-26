@@ -48,6 +48,10 @@ export const addAccountCard = app => app.demo ? null : missing(app).map(p => car
     : 'Voeg je Rekeningoverzicht van DEGIRO toe. Dan zie je al je beleggingen samen in één totaal.'),
   button(`${KIND_NAMES[p.kind]} toevoegen`, () => app.go('import'))))
 
+/** Er zijn al banksaldo's, maar nog geen beleggingen. */
+export const firstFile = app => [card('Voeg je beleggingen toe', h('p', null, 'Lees een bestand van DEGIRO of Auréus in om dit te zien.'),
+  button('Bestanden inlezen', () => app.go('import'), 'primary'))]
+
 export function welcome(app) {
   return [
     h('h1', null, 'Je beleggingen in één overzicht'),

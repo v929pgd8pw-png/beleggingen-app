@@ -59,7 +59,7 @@ async function openBackup(app) {
 }
 
 async function applyRestore(app) {
-  if (app.data.sources.length && !confirm('Je huidige gegevens worden vervangen door de back-up. Doorgaan?')) return
+  if ((app.data.sources.length || app.data.bank?.length) && !confirm('Je huidige gegevens worden vervangen door de back-up. Doorgaan?')) return
   if (!await app.save(app.ui.restore.data, { backupAt: new Date().toISOString() })) return
   navigator.storage?.persist?.().catch(() => {})
   app.ui.restore = app.ui.editor = app.ui.pending = app.ui.failed = null
@@ -79,7 +79,7 @@ function restoreCard(app) {
       h('ul', { class: 'facts' },
         data.sources.length ? data.sources.map(s => h('li', null, s.kind === 'degiro'
           ? `${s.name}: transacties van ${date(s.import.first)} tot en met ${date(s.import.last)}` : `${s.name}: rapport van ${date(s.asOf)}`)) : h('li', null, 'Zonder ingelezen bestand'),
-        h('li', null, `${data.totals.length} ingevulde waarden, ${data.prices.length} koersen, ${data.groups.length} groepen`)),
+        h('li', null, `${data.totals.length} ingevulde waarden, ${data.prices.length} koersen, ${data.groups.length} groepen, ${data.bank.length} bankrekeningen`)),
       button('Zet deze back-up terug', () => applyRestore(app), 'primary'),
     ],
     message(app, 'restore'))
@@ -105,7 +105,7 @@ function accountsCard(app) {
       h('div', { class: 'row' }, submit('Bewaar naam'),
         button('Verwijder', () => confirm(`Rekening "${s.name}" verwijderen, met de ingevulde waarden? Dit kan niet ongedaan worden gemaakt.`) && app.save(removeSource(app.data, s.id)), 'danger', { 'aria-label': `Verwijder rekening ${s.name}` })),
       message(app, 'name.' + s.id))),
-    h('div', { class: 'row' }, button('Bestanden inlezen', () => app.go('import')), button('Waarden bijwerken', () => app.go('update')), button('Koersen', () => app.go('quotes')),
+    h('div', { class: 'row' }, button('Bestanden inlezen', () => app.go('import')), button('Waarden bijwerken', () => app.go('update')), button('Koersen', () => app.go('quotes')), button('Banksaldo\u2019s', () => app.go('wealth')),
       app.data.sources.some(s => s.kind === 'aureus') && button('Datums van stortingen', () => app.go('dates'))))
 }
 

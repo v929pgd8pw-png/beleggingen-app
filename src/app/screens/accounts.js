@@ -4,6 +4,7 @@ import { date, pct, num, parseAmount, isDate, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
 import { aureusSources, reportedFlows } from '../model.js'
 import { addAccountCard } from './start.js'
+import { wealthSummary, wealthOffer } from './wealth.js'
 import { MONTHS, checkDates } from '../../engine/portfolio.js'
 
 const UNKNOWN = 'nog niet bekend'
@@ -21,6 +22,7 @@ export function combinedOverview(app, o) {
   return [
     h('h1', null, 'Overzicht'),
     app.ui.persistNote && h('p', { class: 'msg' }, app.ui.persistNote),
+    wealthSummary(app),
     h('section', { class: 'card hero' },
       h('p', { class: 'label' }, without ? `Totaal ${without}` : 'Totaal van je beleggingen'),
       h('p', { class: 'big' }, money(t.value)),
@@ -57,6 +59,7 @@ export function combinedOverview(app, o) {
         h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share)))))),
       h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
     addAccountCard(app),
+    wealthOffer(app),
   ]
 }
 

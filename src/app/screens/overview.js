@@ -6,7 +6,8 @@ import { lineChart } from '../chart.js'
 import { dayNumber } from '../../engine/positions.js'
 import { comparisonCard } from './compare.js'
 import { combinedOverview, reportedCards } from './accounts.js'
-import { addAccountCard } from './start.js'
+import { addAccountCard, firstFile } from './start.js'
+import { wealthSummary, wealthOffer } from './wealth.js'
 
 const UNKNOWN = 'nog niet bekend'
 
@@ -24,6 +25,7 @@ function fix(app, o) {
 const stat = (label, value, note) => h('div', { class: 'stat' }, h('dt', null, label), h('dd', null, value), note && h('p', { class: 'hint' }, note))
 
 export function overviewScreen(app) {
+  if (!app.data.sources.length) return [h('h1', null, 'Overzicht'), wealthSummary(app), firstFile(app)]
   const o = overview(app.data, app.today())
   if (o.combined) return combinedOverview(app, o)
   const money = x => x == null ? UNKNOWN : app.money(x)
@@ -31,6 +33,7 @@ export function overviewScreen(app) {
   return [
     h('h1', null, 'Overzicht'),
     app.ui.persistNote && h('p', { class: 'msg' }, app.ui.persistNote),
+    wealthSummary(app),
     h('section', { class: 'card hero' },
       h('p', { class: 'label' }, r.kind === 'periode' ? 'Rendement sinds je eerste storting' : 'Rendement per jaar'),
       h('p', { class: 'big' }, r.value == null ? UNKNOWN : pct(r.value)),
@@ -52,6 +55,7 @@ export function overviewScreen(app) {
         : h('p', null, 'Je hebt nu niets in bezit.'),
       h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
     addAccountCard(app),
+    wealthOffer(app),
   ]
 }
 

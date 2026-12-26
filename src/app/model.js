@@ -15,7 +15,7 @@ export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {},
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [],
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 
@@ -507,7 +507,7 @@ export function splitEvenly(n) {
 }
 
 export function needsBackupReminder({ data, meta }, now = Date.now()) {
-  if (!data.sources.length) return false
+  if (!data.sources.length && !data.bank?.length) return false
   const month = 30 * 864e5
   if (meta.dismissedAt && now - Date.parse(meta.dismissedAt) < month) return false
   if (!meta.backupAt) return true

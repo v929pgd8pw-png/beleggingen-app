@@ -7,8 +7,9 @@ import { parseAmount, num, toInput, date } from '../format.js'
 import { field, message, forget, form, submit, draft } from '../ui.js'
 import { history, overview } from '../model.js'
 import {
-  pathOf, simulate, netPath, netSimulate, buildUp, taxSettings, allowance, BOX3, HORIZONS, RATE_MIN, RATE_MAX, MANUAL_SIGMA,
+  pathOf, simulate, netSimulate, taxSettings, allowance, BOX3, HORIZONS, RATE_MIN, RATE_MAX, MANUAL_SIGMA,
 } from '../projection.js'
+import { addSavings, interestOf, savingsInput, savingsPath, wealthBuildUp, wealthPath, wealthTax, NO_SAVINGS, SAVINGS_FORFAIT } from '../savings.js'
 import { lineChart } from '../chart.js'
 
 const clampRate = v => Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10))
@@ -37,18 +38,19 @@ function simulation(app, key, compute) {
 function model(app) {
   const today = app.today(), f = app.data.forecast
   const o = overview(app.data, today), past = history(app.data, today)
-  const known = o.value == null || o.stale ? null : Math.round(o.value)
+  const known = !app.data.sources.length ? 0 : o.value == null || o.stale ? null : Math.round(o.value)
   const start = f.start ?? known
   const invest = parseAmount(app.data.invest.inleg).value
   const pay = f.pay ?? (invest <= 1e6 ? invest : 0)
   const options = { mwr: past.mwr, mwr5: past.mwr5, twr: past.twr }
   const basis = options[f.basis] != null ? f.basis : options.mwr != null ? 'mwr' : options.twr != null ? 'twr' : null
-  const rate = f.rate ?? (basis ? options[basis] : null)
+  // zonder beleggingen en zonder inleg daarin doet het rendement er niet toe
+  const rate = f.rate ?? (basis ? options[basis] : start === 0 && !pay ? 0 : null)
   const estimate = past.vol?.sigma == null ? null : past.vol.sigma * 100
   const sigma = f.sigma ?? estimate ?? MANUAL_SIGMA
   const asOf = f.start == null && known != null ? o.asOf : today
-  const source = f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch` : null
-  return { f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon }
+  const source = f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch` : 'geen beleggingen'
+  return { f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon, savings: savingsInput(app.data) }
 }
 
 /** Eerste keer, of als waarde of rendement onbekend is: alleen vragen wat nodig is, met een knop. */
@@ -132,6 +134,7 @@ export function projectionScreen(app) {
   // ---- uitkomsten ----
   const ready = start != null && rate != null
   const mc = f.method === 'mc'
+  const all = m.savings.on, save_ = all ? m.savings.save : NO_SAVINGS, saved = savingsPath(save_, years).at(-1)
   const startYear = Number(m.asOf.slice(0, 4)) + (Number(m.asOf.slice(5, 7)) >= 7 ? 1 : 0)
   const tax = taxSettings(f, m.past.dividendYield)
   const netOptions = { tax: f.box3 ? tax : null, startYear, inflation: f.real ? f.inflation : 0, index: f.index, indexRate: f.inflation }
@@ -139,20 +142,24 @@ export function projectionScreen(app) {
   if (ready) {
     try {
       if (mc) {
-        const run = app.ui.run, input = { start, years, pay, vol: sigma / 100, annual: rate, run }
-        gross = simulation(app, JSON.stringify(input), () => simulate(input))
-        net = simulation(app, JSON.stringify([input, netOptions]), () => netSimulate({ ...input, ...netOptions }))
+        const run = app.ui.run, input = { start, years, pay, vol: sigma / 100, annual: rate, run, cushion: interestOf(save_, years) }
+        gross = simulation(app, JSON.stringify([input, save_]), () => {
+          const r = simulate(input)
+          return { ...r, paths: r.paths.map((p, i) => i === 3 ? p.map((v, q) => v + save_.start + save_.fixed + save_.pay * q * 3) : addSavings(p, save_, years, 3)) }
+        })
+        net = simulation(app, JSON.stringify([input, netOptions, save_]), () => netSimulate({ ...input, ...netOptions, save: save_, taxOf: wealthTax }))
         error = gross?.error ?? net?.error
         busy = !gross || !net
       } else {
-        gross = { paths: [rate - f.margin, rate, rate + f.margin].map(r => pathOf(start, years, r, pay)).concat([pathOf(start, years, 0, pay)]) }
-        net = { values: netPath(start, years, rate, pay, netOptions).values }
+        gross = { paths: [rate - f.margin, rate, rate + f.margin].map(r => addSavings(pathOf(start, years, r, pay), save_, years, 1))
+          .concat([addSavings(pathOf(start, years, 0, pay), { ...save_, rate: 0 }, years, 1)]) }
+        net = { values: wealthPath(start, years, rate, pay, save_, netOptions).values }
       }
     } catch (e) { error = e.message }
   }
   const fresh = ready && !error && !busy ? {
-    f, mc, years, start, pay, rate, source: m.source, asOf: m.asOf, tax, gross, net,
-    netUp: buildUp({ start, years, pay, rate, ter: f.ter ?? 0, tax, startYear, inflation: f.inflation, index: f.index }),
+    f, mc, years, start, pay, rate, source: m.source, asOf: m.asOf, tax, gross, net, all, save: save_, saved,
+    netUp: wealthBuildUp({ save: save_, start, years, pay, rate, ter: f.ter ?? 0, tax, startYear, inflation: f.inflation, index: f.index }),
   } : null
   if (fresh) app.ui.last = fresh
   // tijdens het rekenen blijft de vorige uitkomst (gedimd) staan, zodat de pagina niet verspringt
@@ -184,14 +191,14 @@ export function projectionScreen(app) {
     error ? h('p', { class: 'msg bad' }, 'Projectie niet mogelijk: ' + error)
       : !view ? h('p', { class: 'label' }, 'Bezig met rekenen…')
         : [
-          h('p', { class: 'label' }, busy ? 'Bezig met rekenen…' : `${view.mc ? 'Middelste uitkomst' : 'Basisscenario'} na ${view.years} jaar (${xText(view.years * 12)})`),
+          h('p', { class: 'label' }, busy ? 'Bezig met rekenen…' : `${view.mc ? 'Middelste uitkomst' : 'Basisscenario'}${view.all ? ' van je hele vermogen' : ''} na ${view.years} jaar (${xText(view.years * 12)})`),
           h('p', { class: 'big' }, whole(view.gross.paths[1].at(-1))),
-          h('p', { class: 'hint' }, `Bij ${percent(view.rate)} per jaar (${view.source}). Vóór belasting en inflatie. Geen voorspelling.`),
+          h('p', { class: 'hint' }, `Beleggingen: ${percent(view.rate)} per jaar (${view.source}).${view.all ? ` Spaargeld: ${percent(view.save.rate)} rente.` : ''} Vóór belasting en inflatie. Geen voorspelling.`),
           h('p', null, `Netto (${netName}): `, h('strong', null, whole(netEnd))),
         ])
 
   const chart = () => {
-    const { gross, years, start, pay, rate, mc } = view, margin = view.f.margin
+    const { gross, years, start, pay, rate, mc, save: s } = view, margin = view.f.margin
     return [
       lineChart({
         label: mc ? 'Bandbreedte van 5.000 simulaties vergeleken met je inleg.' : 'Drie vaste scenario\'s vergeleken met je inleg.',
@@ -220,8 +227,16 @@ export function projectionScreen(app) {
           line(`Basis · ${percent(rate)}`, whole(gross.paths[1].at(-1))),
           line(`Laag · ${percent(rate - margin)}`, whole(gross.paths[0].at(-1))),
         ],
-        line('Beginbedrag', whole(start)),
-        line('Nieuwe inleg', whole(pay * 12 * years))),
+        line(view.all ? 'Vermogen nu' : 'Beginbedrag', whole(start + s.start + s.fixed)),
+        line('Nieuwe inleg', whole((pay + s.pay) * 12 * years))),
+      view.all && [
+        h('h3', null, `Waaruit bestaat de uitkomst na ${years} jaar?`),
+        h('ul', { class: 'lines', id: 'pro-parts' },
+          line('Beleggingen', whole(gross.paths[1].at(-1) - view.saved - s.fixed)),
+          line('Spaargeld', whole(view.saved)),
+          line('waarvan rente', whole(interestOf(s, years))),
+          s.fixed !== 0 && line('Betaalrekeningen (blijft gelijk)', whole(s.fixed))),
+      ],
     ]
   }
 
@@ -234,7 +249,7 @@ export function projectionScreen(app) {
         label: 'Netto vermogen vergeleken met hetzelfde zonder belasting en inflatie.', yText, xText, middle: true, left: 140, height: 400, large: true,
         bands: mc ? [{ klasse: 'outer', low: every(net.paths[0], 3), high: every(net.paths[2], 3) }] : [],
         series: [
-          { klasse: 'gross', points: every(pathOf(start, years, rate, pay), 1) },
+          { klasse: 'gross', points: every(addSavings(pathOf(start, years, rate, pay), view.save, years, 1), 1) },
           { klasse: 'value', points: every(mc ? net.paths[1] : net.values, mc ? 3 : 1) },
         ],
       }),
@@ -275,9 +290,9 @@ export function projectionScreen(app) {
       view && chart(),
       view?.mc && h('div', { class: 'row' }, button('Opnieuw simuleren', () => { app.ui.run++; app.refresh() }, '', { id: 'pro-rerun' }),
         h('span', { class: 'hint' }, `5.000 paden, reeks ${app.ui.run + 1}`))),
-    card('Uitgangspunten',
+    card('Uitgangspunten beleggen',
       rateControl,
-      number('pay', 'Inleg per maand (euro)', f.pay ?? pay, 1e6, v => save({ pay: v }), { secret: true, hint: 'Aan het einde van elke maand.' }),
+      number('pay', 'Inleg per maand beleggen (euro)', f.pay ?? pay, 1e6, v => save({ pay: v }), { secret: true, hint: 'Aan het einde van elke maand.' }),
       number('start', 'Beginbedrag (euro)', start, 1e12, v => save({ start: v }), {
         secret: true, placeholder: hidden ? 'verborgen' : null,
         hint: m.known == null ? 'Je huidige waarde is niet bekend; vul zelf een bedrag in.' : 'Leeg = je huidige waarde.',
@@ -294,13 +309,23 @@ export function projectionScreen(app) {
         h('p', { class: 'hint' }, 'MWR is je eigen rendement, met het moment van storten erin; TWR meet alleen de keuze van beleggingen.')),
       h('div', { class: 'row' }, button('Toon uitkomst', showResult, 'primary', { id: 'pro-show' })),
       h('p', { class: 'hint' }, 'Elke wijziging wordt meteen doorgerekend.')),
+    card('Uitgangspunten sparen',
+      m.savings.any && tick('pro-savings', 'Spaargeld en betaalrekeningen meerekenen', f.savings !== false, v => save({ savings: v })),
+      number('savepay', 'Inleg per maand sparen (euro)', f.savePay ?? null, 1e6, v => save({ savePay: v, ...(v ? { savings: true } : {}) }), { secret: true, hint: 'Wat je elke maand op je spaarrekening zet. Leeg = niets.' }),
+      m.savings.any && number('saverate', 'Spaarrente per jaar (%)', f.saveRate ?? null, 20, v => save({ saveRate: v }), {
+        placeholder: percent(m.savings.now.rate), hint: `Leeg = de rente van je rekeningen, gemiddeld ${percent(m.savings.now.rate)}.${m.savings.now.noRate.length ? ` Van ${m.savings.now.noRate.join(' en ')} is geen rente ingevuld.` : ''}`,
+      }),
+      m.savings.now.count > 0
+        ? h('p', { class: 'hint' }, `Spaargeld nu: ${whole(m.savings.now.start)}. Betaalrekeningen: ${whole(m.savings.now.fixed)}; die blijven gelijk.`)
+        : h('p', null, 'Je hebt nog geen banksaldo ingevuld. Doe dat om je hele vermogen in de projectie te zien.'),
+      h('div', { class: 'row' }, button(m.savings.now.count ? 'Saldo\u2019s en rente bijwerken' : 'Banksaldo toevoegen', () => app.go('wealth')))),
     card('Netto: wat je overhoudt',
       view && netChart(),
       tick('pro-real', 'Koopkracht van nu', f.real, v => save({ real: v })),
       tick('pro-box3', 'Na belasting (box 3)', f.box3, v => save({ box3: v })),
       number('ter', 'Fondskosten per jaar (%)', f.ter, 5, v => save({ ter: v }), { hint: 'Gewogen lopende kosten (TER) van je fondsen. Leeg = 0. Ze zitten al in je rendement en gaan er niet nog eens af.' }),
       view && buildUpList(),
-      h('p', { class: 'hint' }, `Belastingregels met peildatum ${BOX3.peildatum} (secundaire bronnen). Voor 2027 en 2028 zijn de bedragen nog niet bevestigd en gelden de cijfers van 2026. De koerswinst tot invoering telt als onbelast (aanname). Controleer dit zelf; dit is geen belastingadvies.`),
+      h('p', { class: 'hint' }, `Belastingregels met peildatum ${BOX3.peildatum} (secundaire bronnen). Voor 2027 en 2028 zijn de bedragen nog niet bevestigd en gelden de cijfers van 2026. De koerswinst tot invoering telt als onbelast (aanname). Controleer dit zelf; dit is geen belastingadvies.${all ? ` Spaargeld: forfait ${num(SAVINGS_FORFAIT)}% (voorlopig cijfer 2026); in het nieuwe stelsel is de rente elk jaar belast (aanname). De belasting gaat van je beleggingen af, en als die op zijn van je spaargeld.` : ''}`),
       fold('inflation', 'Inflatie en inleg',
         number('inflation', 'Inflatie per jaar (%)', f.inflation, 15, v => save({ inflation: v ?? 2 })),
         tick('pro-index', 'Inleg groeit mee met inflatie', f.index, v => save({ index: v }))),
@@ -309,7 +334,8 @@ export function projectionScreen(app) {
         choice('Fiscale partner', [['partner-0', 'Nee', !f.tax.partner, () => saveTax({ partner: false })], ['partner-1', 'Ja', f.tax.partner, () => saveTax({ partner: true })]]),
         h('p', { class: 'label' }, 'Nieuw stelsel vanaf'),
         choice('Nieuw stelsel vanaf', [2028, 2029, 2031].map(y => [`start-${y}`, String(y), f.tax.start_nieuw === y, () => saveTax({ start_nieuw: y })])),
-        number('used', 'Vrijstelling al gebruikt (spaargeld e.d.)', f.tax.used, 1e8, v => saveTax({ used: v ?? 0 })),
+        all && f.tax.used > 0 && h('p', { class: 'msg' }, 'Je spaargeld telt nu vanzelf mee voor de vrijstelling. Haal het hieronder weg als je het daar had ingevuld.'),
+        number('used', all ? 'Vrijstelling al gebruikt (ander bezit)' : 'Vrijstelling al gebruikt (spaargeld e.d.)', f.tax.used, 1e8, v => saveTax({ used: v ?? 0 })),
         number('vrijstelling', 'Heffingsvrij vermogen p.p.', tax.vrijstelling, 1e7, v => saveTax({ vrijstelling: v })),
         number('forfait', 'Forfait beleggingen (%)', tax.forfait, 20, v => saveTax({ forfait: v })),
         number('tarief', `Tarief tot en met ${tax.start_nieuw - 1} (%)`, tax.tarief, 60, v => saveTax({ tarief: v })),

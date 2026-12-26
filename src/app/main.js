@@ -23,7 +23,7 @@ const TABS = [
 ]
 const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen, wealth: wealthScreen }
 /** Alleen banksaldo's: deze schermen hebben eerst een beleggingsbestand nodig. */
-const NEED_FILE = ['history', 'groups', 'projection']
+const NEED_FILE = ['history', 'groups']
 
 const real = createStore(idbBackend())
 let store = real, queue = Promise.resolve()

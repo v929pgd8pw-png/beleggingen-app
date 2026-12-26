@@ -36,6 +36,8 @@ const forecast = obj({
   horizon: oneOf(...HORIZONS), method: oneOf('mc', 'vast'), margin: range(0, 20), sigma: optional(range(0, 40)),
   rate: optional(range(RATE_MIN, RATE_MAX)), basis: oneOf('mwr', 'mwr5', 'twr'), start: optional(range(0, 1e12)),
   pay: optional(range(0, 1e6)), ter: optional(range(0, 5)), inflation: range(0, 15), index: bool, real: bool, box3: bool,
+  // ontbreken in gegevens van vóór 0.8.0
+  savings: v => v === undefined ? true : bool(v), savePay: v => optional(range(0, 1e6))(v ?? null), saveRate: v => optional(range(0, BANK_LIMITS.rate))(v ?? null),
   tax: obj({
     partner: bool, used: range(0, 1e8), start_nieuw: check(v => Number.isInteger(v) && v >= 2027 && v <= 2100),
     vrijstelling: optional(range(0, 1e7)), forfait: optional(range(0, 20)), tarief: optional(range(0, 60)), dividend: optional(range(0, 15)),
@@ -91,7 +93,7 @@ const price = v => plain(v) && Object.hasOwn(v, 'source')
   : obj({ isin: str(), date, price: positive })(v)
 
 const balances = list(obj({ date, value: range(-BANK_LIMITS.value, BANK_LIMITS.value) }), BANK_LIMITS.balances)
-const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), balances: v => v?.length ? balances(v) : fail() })
+const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), rate: v => optional(range(0, BANK_LIMITS.rate))(v ?? null), balances: v => v?.length ? balances(v) : fail() })
 
 const shape = obj({
   sources: list(source, LIMITS.sources),

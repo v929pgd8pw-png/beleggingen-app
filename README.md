@@ -70,8 +70,11 @@ De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
 - Koersen: zelf invullen, of automatisch met een eigen sleutel van Alpha Vantage. Een automatisch gekozen symbool telt
   pas na bevestiging. Koersen die meer dan 40% van je eigen transactieprijs afwijken, of die bij een splitsing horen die
   niet in je bestand staat, worden niet gebruikt. Een eigen koers gaat altijd voor. Yahoo wordt niet automatisch bevraagd.
-- Banksaldo's vul je zelf in (`src/app/bank.js`). Ze tellen alleen mee in het totale vermogen, niet in rendement, projectie of
-  volgende aankoop. Het onderdeel `bank` mag ontbreken; terug naar 0.6.3 kan zonder verlies, maar die versie weigert back-ups
-  die met 0.7.0 of later zijn gemaakt.
+- Banksaldo's vul je zelf in (`src/app/bank.js`). Ze tellen mee in het totale vermogen en de projectie, niet in rendement of
+  volgende aankoop. Nieuwe velden mogen ontbreken; terug naar een oudere versie kan zonder verlies, maar die weigert back-ups
+  van een nieuwere versie.
+- Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
+  vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
+  Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.
 - Meerdere rekeningen: een gezamenlijk cijfer alleen op datums waarop van elke rekening de waarde bekend is. Peildatums
   worden niet gelijkgetrokken. Een Auréus-stand geldt 45 dagen als actueel.

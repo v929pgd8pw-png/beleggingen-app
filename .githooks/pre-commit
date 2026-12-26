@@ -1,0 +1,3 @@
+#!/bin/sh
+# Houdt echte exports, back-ups en sleutelbestanden tegen. Aanzetten: git config core.hooksPath .githooks
+exec node scripts/check-exports.mjs --staged

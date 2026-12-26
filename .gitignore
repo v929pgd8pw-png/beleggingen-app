@@ -1,7 +1,21 @@
-*.csv
-!tests/fixtures/*.csv
-node_modules/
+# Deze repository is openbaar. Echte exports, rapporten en back-ups horen hier nooit in;
+# scripts/check-exports.mjs controleert dat ook op inhoud.
+*.[cC][sS][vV]
+!tests/fixtures/account.csv
+*.[xX][lL][sS]*
+*.[pP][dD][fF]
+*.[zZ][iI][pP]
+beleggingen-backup*
 backups/
+
+# Sleutels en lokale instellingen
+.env*
+.dev.vars*
+*.pem
+*.key
+
+node_modules/
 dist/
 __pycache__/
 .wrangler/
+.claude/worktrees/

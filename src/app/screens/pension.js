@@ -15,6 +15,8 @@ import {
 import { controls, simulation } from './controls.js'
 import { model } from './growth.js'
 import { intakePicker, intakeReview } from './intake.js'
+import { blend, mixInPension } from '../mix.js'
+import { mixCard } from './mix.js'
 import { extrasEditor } from './extras.js'
 
 export const percent = v => v.toFixed(2).replace('.', ',') + '%'
@@ -132,25 +134,28 @@ function spendCard(app, house, ui, first) {
 /** Uitgangspunten die Pensioen en Overlijden delen. step = wat er nog ingevuld moet worden, anders null. */
 export function situation(app) {
   const m = model(app), f = m.f, house = app.data.household ?? defaultHousehold(), first = monthIndex(app.today()) + 1
-  const rate = house.rate ?? m.rate, lack = missing(house), needStart = m.start == null, needRate = rate == null
+  const { mix } = m, mixed = mixInPension(mix, house.rate), rate = mixed ? mix.result.rate : house.rate ?? m.rate, sigma = mixed ? mix.result.sigma : m.sigma, lack = missing(house), needStart = m.start == null, needRate = rate == null
   const step = lack || needStart || needRate ? { people: 'Vul eerst in voor wie je rekent.', income: 'Vul nu het inkomen in.', spend: 'Vul nu de uitgaven in.' }[lack] ?? (needStart ? 'Vul bij Aannames de waarde van je beleggingen in.' : 'Kies bij Aannames een rendement.') : null
-  if (step) return { m, f, house, first, rate, needStart, needRate, step }
+  if (step) return { m, f, house, first, rate, sigma, mixed, needStart, needRate, step }
   const now = m.savings.now, wealth = { invest: m.start, saved: now.start, fixed: now.fixed }, taxOf = partner => taxSettings({ tax: { ...f.tax, partner } }, m.past.dividendYield)
-  const o = { first, rate, saveRate: m.savings.save.rate, tax: taxOf(house.people.length === 2), sigma: m.sigma }
-  return { m, f, house, first, rate, needStart, needRate, step, wealth, o, singleTax: taxOf(false), inflation: f.inflation, total: wealth.invest + wealth.saved + wealth.fixed }
+  const o = { first, rate, saveRate: m.savings.save.rate, tax: taxOf(house.people.length === 2), sigma }
+  // weinig eigen maanden: de schommeling is dan een ruwe schatting
+  const short = !mixed && !m.mixed && wealth.invest > 0 && f.sigma == null && m.estimate != null && m.past.vol.months < 36
+  return { m, f, house, first, rate, sigma, mixed, short, needStart, needRate, step, wealth, o, singleTax: taxOf(false), inflation: f.inflation, total: wealth.invest + wealth.saved + wealth.fixed }
 }
 
 export function pensionScreen(app) {
   const ui = controls(app), { hidden, whole, line, fold, slider, number, choice } = ui, base0 = situation(app)
-  const { m, f, house, first, rate, needStart, needRate, step } = base0, save = patch => change(app, patch)
+  const { m, f, house, first, rate, sigma, mixed, short, needStart, needRate, step } = base0, save = patch => change(app, patch)
   const setRate = v => save({ rate: Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10)) })
   const review = intakeReview(app, save, ui)
   const inputs = [
     intakePicker(app), peopleCard(app, house), incomeCard(app, house, ui), spendCard(app, house, ui, first),
+    mixCard(app, ui, m.mix, 'pension', mixed),
     card('Aannames',
       needStart && number('pen-start', 'Waarde van je beleggingen nu (euro)', null, 1e12, v => app.update(d => ({ ...d, forecast: { ...d.forecast, start: v } })), { secret: true, hint: 'Je huidige waarde is niet bekend; vul zelf een bedrag in. Het geldt ook voor Groei.' }),
-      slider('pen-rate', 'Beleggingen: rendement per jaar', needRate ? 'nog niet gekozen' : percent(rate), needRate ? 0 : Math.min(RATE_MAX, Math.max(RATE_MIN, rate)), RATE_MIN, RATE_MAX, 0.1, percent, setRate),
-      choice('Rendement kiezen', [...(m.rate != null ? [['pen-rate-own', 'Zoals bij Groei', house.rate == null, () => save({ rate: null })]] : []),
+      mixed ? h('p', { class: 'hint' }, `Beleggingen: ${percent(rate)} rendement per jaar. Dat volgt uit je verdeling hierboven.`) : slider('pen-rate', 'Beleggingen: rendement per jaar', needRate ? 'nog niet gekozen' : percent(rate), needRate ? 0 : Math.min(RATE_MAX, Math.max(RATE_MIN, rate)), RATE_MIN, RATE_MAX, 0.1, percent, setRate),
+      !mixed && choice('Rendement kiezen', [...(m.rate != null ? [['pen-rate-own', 'Zoals bij Groei', house.rate == null, () => save({ rate: null })]] : []),
         ...[2, 4, 6].map(r => ['pen-rate-' + r, `${r}%`, house.rate === r, () => setRate(r)])]),
       rate > 7 && h('p', { class: 'msg' }, `${percent(rate)} per jaar is hoog voor een periode van tientallen jaren. Kijk ook wat er gebeurt bij een lager rendement.`),
       slider('pen-until', 'Reken tot de jongste zo oud is', `${house.until} jaar`, house.until, HOUSE_LIMITS.untilMin, HOUSE_LIMITS.untilMax, 1, v => `${v} jaar`, v => save({ until: v })),
@@ -174,7 +179,6 @@ export function pensionScreen(app) {
   const gapText = p => p.gap > 0.5 ? ['Interen per maand', whole(p.gap)] : ['Over per maand', whole(Math.max(0, -p.gap))]
   const chance = x => x == null ? '…' : pct(x, 0)
   const lastGap = list.at(-1), noAow = house.people.map((p, i) => p.incomes.some(x => x.kind === 'aow') ? null : nameOf(p, i)).filter(Boolean)
-  const short = wealth.invest > 0 && f.sigma == null && m.estimate != null && m.past.vol.months < 36
 
   const result = h('section', { class: luck ? 'card hero' : 'card hero busy', id: 'pen-result', 'aria-live': 'polite' },
     h('p', { class: 'label' }, `${head.gap > 0.5 ? 'Interen op je vermogen' : 'Je houdt over'}, vanaf ${monthName(head.from)}`),
@@ -198,7 +202,7 @@ export function pensionScreen(app) {
       series: [{ klasse: 'value', name: 'Middelste uitkomst', points: every(base.paths[1]) }],
     }),
     !base && h('p', { class: 'hint' }, 'Bezig met rekenen…'),
-    h('p', { class: 'hint' }, `2.000 simulaties met ${percent(rate)} rendement en ${percent(m.sigma)} schommeling per jaar. Slechte jaren aan het begin tellen extra zwaar, omdat je dan moet verkopen als de koers laag staat.`),
+    h('p', { class: 'hint' }, `2.000 simulaties met ${percent(rate)} rendement en ${percent(sigma)} schommeling per jaar${mixed ? `, bij ${pct(m.mix.shares, 0)} aandelen en ${pct(1 - m.mix.shares, 0)} obligaties` : ''}. Slechte jaren aan het begin tellen extra zwaar, omdat je dan moet verkopen als de koers laag staat.`),
     short && h('p', { class: 'msg' }, `De schommeling komt uit maar ${m.past.vol.months} maanden van jezelf. De echte onzekerheid is waarschijnlijk groter. Stel bij Groei een hogere schommeling in, bijvoorbeeld 15%, om dat te zien.`))
 
   const periods = card('Inkomen en uitgaven per periode', h('div', { id: 'pen-phases' }, list.map(p => [
@@ -220,5 +224,19 @@ export function pensionScreen(app) {
       h('p', { class: 'hint' }, 'Een tekort gaat eerst van je betaalrekening, dan van je spaargeld en pas daarna van je beleggingen. Wat overblijft gaat naar je spaargeld. De maandinleg bij Groei telt hier niet mee. De waarde van je huis telt niet mee, want daar kun je niet zomaar van leven.'),
       h('p', { class: 'hint' }, `Inkomstenbelasting met de cijfers van ${INCOME_TAX.year} (Belastingdienst, peildatum ${INCOME_TAX.peildatum}); de bedragen stijgen mee met de inflatie. Niet meegerekend: hypotheekrenteaftrek, eigenwoningforfait, toeslagen, andere aftrekposten en het effect van box 3-inkomen op je heffingskortingen.`),
       h('p', { class: 'hint' }, 'Box 3 met de instellingen van Groei. Die bedragen stijgen niet mee, dus de belasting is op lange termijn eerder te hoog dan te laag. Vanaf het nieuwe stelsel betaal je bij verkoop over de koerswinst; verlies wordt niet verrekend met latere jaren.')))
-  return [review, result, chart, periods, margins, perYear, inputs]
+  // dezelfde toekomst met een andere verdeling, zodat zichtbaar is wat minder schommeling kost
+  const span = Math.min(20, Math.floor(months / 12)), current = mixed ? Math.round(m.mix.shares * 100) : null
+  const parts = [...new Set([100, 80, 60, 40, 20, ...(current === null ? [] : [current])])].sort((x, y) => y - x)
+  const other = wealth.invest > 0 && base ? simulation(app, 'mix' + JSON.stringify([house, first, inflation, wealth, o, m.mix.used, app.ui.run]), () => ({
+    rows: parts.map(p => { const b = blend(p / 100, m.mix.used), r = randomPaths(flow, spend, wealth, { ...o, rate: b.rate, sigma: b.sigma }, { seed: app.ui.run, n: 1000 }); return [p, r.enough, ...r.paths.map(x => x[span])] }),
+  })) : null
+  const top = Math.max(0, ...(other?.rows ?? []).flatMap(r => r.slice(2))), unit = top >= 1e6 ? 1e4 : top >= 1e4 ? 1e3 : 1
+  const shortMoney = v => hidden ? app.money(v) : axisMoney(Math.round(v / unit) * unit, top).replaceAll(' ', '\u00a0')
+  const mixes = wealth.invest > 0 && card('Als je beleggingen anders verdeeld zijn',
+    other?.rows ? h('table', { id: 'pen-mixes', class: 'compare' }, h('thead', null, h('tr', null, ['Aandelen', 'Kans', 'Slecht', 'Midden', 'Goed'].map(t => h('th', { scope: 'col' }, t)))),
+      h('tbody', null, other.rows.map(([p, enough, ...paths]) => h('tr', { class: p === current ? 'now' : '' }, h('th', { scope: 'row' }, `${p}%${p === current ? ' (nu)' : ''}`), h('td', null, pct(enough, 0)), paths.map(v => h('td', null, shortMoney(v)))))))
+      : h('p', { class: 'hint' }, other?.error ? 'Simulatie niet mogelijk: ' + other.error : 'Bezig met rekenen…'),
+    h('p', { class: 'hint' }, `Vermogen na ${span} jaar in koopkracht van nu; slecht en goed = 1 op de 10 is nog lager of hoger. Minder aandelen maakt de verschillen kleiner. Is het geld krap, dan kan de kans juist dalen, omdat je het rendement nodig hebt. Geen advies.`))
+
+  return [review, result, chart, mixes, periods, margins, perYear, inputs]
 }

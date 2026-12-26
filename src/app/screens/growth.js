@@ -11,6 +11,8 @@ import {
   simulate, netSimulate, taxSettings, allowance, BOX3, HORIZONS, RATE_MIN, RATE_MAX, MANUAL_SIGMA,
 } from '../projection.js'
 import { NO_SAVINGS, SAVINGS_FORFAIT, costsByMonth, savingsInput, splitPath, wealthBuildUp, wealthPath, wealthTax } from '../savings.js'
+import { mixInGrowth, mixView, setMix } from '../mix.js'
+import { mixCard } from './mix.js'
 import { extrasEditor, extrasOf } from './extras.js'
 import { axisMoney, lineChart, yearTicks } from '../chart.js'
 
@@ -30,12 +32,13 @@ export function model(app) {
   const options = { mwr: past.mwr, mwr5: past.mwr5, twr: past.twr }
   const basis = options[f.basis] != null ? f.basis : options.mwr != null ? 'mwr' : options.twr != null ? 'twr' : null
   // zonder beleggingen en zonder inleg daarin doet het rendement er niet toe
-  const rate = f.rate ?? (basis ? options[basis] : start === 0 && !pay ? 0 : null)
+  const mix = mixView(app.data, today), mixed = mixInGrowth(mix)
+  const rate = mixed ? mix.result.rate : f.rate ?? (basis ? options[basis] : start === 0 && !pay ? 0 : null)
   const estimate = past.vol?.sigma == null ? null : past.vol.sigma * 100
-  const sigma = f.sigma ?? estimate ?? MANUAL_SIGMA
+  const sigma = mixed ? mix.result.sigma : f.sigma ?? estimate ?? MANUAL_SIGMA
   const asOf = f.start == null && known != null ? o.asOf : today
-  const source = f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch${basis === 'mwr' && past.short ? ', omgerekend naar een jaar' : ''}` : 'geen beleggingen'
-  return { f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon, savings: savingsInput(app.data) }
+  const source = mixed ? 'verwachting bij je verdeling' : f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch${basis === 'mwr' && past.short ? ', omgerekend naar een jaar' : ''}` : 'geen beleggingen'
+  return { mix, mixed, f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon, savings: savingsInput(app.data) }
 }
 
 /** Eerste keer, of als waarde of rendement onbekend is: alleen vragen wat nodig is, met een knop. */
@@ -131,7 +134,7 @@ export function growthScreen(app) {
     ...[4, 7].map(r => [`rate-${r}`, `${r}%`, f.rate === r, () => setRate(r)]),
     ...(f.rate != null || f.basis !== 'mwr' ? [['rate-reset', 'Herstel', false, () => save({ rate: null, basis: 'mwr' })]] : []),
   ])
-  const rateControl = [
+  const rateControl = m.mixed ? h('p', { class: 'hint' }, 'Rendement en schommeling volgen uit je verdeling, hieronder bij Aandelen en obligaties.') : [
     slider('rate', 'Beleggingen: rendement per jaar', rate == null ? 'nog niet gekozen' : percent(rate), rate == null ? 0 : clampRate(rate),
       RATE_MIN, RATE_MAX, 0.1, percent, setRate),
     rateChoices,
@@ -296,8 +299,8 @@ export function growthScreen(app) {
         row('Inleg beleggen per maand', whole(pay), inlegFrom),
         row('Inleg sparen per maand', whole(save_.pay), f.savePay != null ? own_ : 'niet ingevuld'),
         row(`Inleg samen in ${years} jaar`, whole((pay + save_.pay) * 12 * years), 'telt mee'),
-        row('Rendement beleggingen', percent(rate), f.rate != null ? own_ : m.basis ? 'je historie' : 'geen beleggingen'),
-        mc ? row('Schommeling per jaar', percent(sigma), f.sigma != null ? own_ : m.estimate != null ? 'je historie' : 'aanname')
+        row('Rendement beleggingen', percent(rate), m.mixed ? 'je verdeling' : f.rate != null ? own_ : m.basis ? 'je historie' : 'geen beleggingen'),
+        mc ? row('Schommeling per jaar', percent(sigma), m.mixed ? 'je verdeling' : f.sigma != null ? own_ : m.estimate != null ? 'je historie' : 'aanname')
           : row('Afwijking per jaar', `± ${num(f.margin)}`, 'zelf in te stellen'),
         row('Spaarrente', percent(save_.rate), f.saveRate != null ? own_ : now.count ? 'je rekeningen' : 'niet ingevuld'),
         row('Inflatie', percent(f.inflation), 'zelf in te stellen'),
@@ -311,15 +314,17 @@ export function growthScreen(app) {
         secret: true, placeholder: hidden ? 'verborgen' : null,
         hint: m.known == null ? 'Je huidige waarde is niet bekend; vul zelf een bedrag in.' : 'Leeg = je huidige waarde.',
       }),
+      m.mix.shares !== null && choice('Rendement volgens', [['growth-history', 'Historie of eigen keuze', !m.mixed, () => app.update(d => setMix(d, { growth: false }))],
+        ['growth-mix', 'Mijn verdeling', m.mixed, () => app.update(d => setMix(d, { growth: true }))]]),
       rateControl,
-      mc ? [
+      mc && m.mixed ? null : mc ? [
         slider('sigma', 'Schommeling (volatiliteit) per jaar', percent(sigma), Math.min(40, sigma), 0, 40, 0.01, percent, v => save({ sigma: v })),
         choice('Schommeling kiezen', [[ 'pro-sigma-reset', m.estimate == null ? `Aanname ${MANUAL_SIGMA}%` : 'Mijn historie', f.sigma == null, () => save({ sigma: null })],
           ...[10, 15].map(v => [`sigma-${v}`, `${v}%`, f.sigma === v, () => save({ sigma: v })])]),
         h('p', { class: 'hint' }, `Hoger = grotere uitschieters, omhoog en omlaag. ${volatility}`),
         f.sigma == null && sigma < 8 && start > 0 && h('p', { class: 'msg' }, `${percent(sigma)} is laag voor wie vooral aandelen heeft. De bandbreedte lijkt dan smaller dan ze is. Kijk ook wat er gebeurt bij 15%.`),
       ] : slider('margin', 'Afwijking per jaar', `± ${num(f.margin)} procentpunt`, f.margin, 0, 20, 0.5, v => `± ${num(v)} procentpunt`, v => save({ margin: v })),
-      defaults, savingsRate(),
+      !m.mixed && defaults, savingsRate(),
       number('inflation', 'Inflatie per jaar (%)', f.inflation, 15, v => save({ inflation: v ?? 2 }), { hint: 'Voor de netto-uitkomst in koopkracht van nu en voor je grote uitgaven.' }),
       fold('how', 'Hoe werkt dit?',
         h('p', { class: 'hint' }, mc
@@ -333,6 +338,7 @@ export function growthScreen(app) {
   return [
     hero,
     settings(),
+    m.mixed && mixCard(app, ui, m.mix, 'growth', true),
     card('Grote eenmalige uitgaven',
       h('p', null, 'Een nieuwe keuken of tuin haalt geld uit je vermogen, en ook het rendement dat je daarop mist.'),
       view?.costs && h('ul', { class: 'lines', id: 'pro-cost-effect' }, line(`Uitgaven binnen ${view.years} jaar, met inflatie`, whole(view.spent)), line(`Lagere uitkomst na ${view.years} jaar`, whole(view.costEffect))),

@@ -126,6 +126,5 @@ export function deathScreen(app) {
       h('p', { class: 'hint' }, 'Na het overlijden stopt het eigen inkomen van de overledene. De AOW van de ander gaat naar het bedrag voor een alleenstaande, het partnerpensioen komt erbij en de vrijstelling in box 3 halveert vanaf het jaar erna.'),
       h('p', { class: 'hint' }, 'De waarde van het huis stijgt mee met de inflatie en de hypotheek blijft gelijk. Niet meegerekend: verkoop van het huis, Anw-uitkering, eenmalige overlijdensuitkeringen, levensverzekeringen, schenkingen, kleinkinderen, kinderen die hun wettelijk minimumdeel opeisen en latere belasting over koerswinst.')),
     h('p', { class: 'msg' }, 'Testament en huwelijksvorm bepalen veel. Laat jullie situatie nakijken door een notaris voordat je iets regelt.'))
-  const short = m.estimate != null && s.f.sigma == null && m.past.vol.months < 36 && wealth.invest > 0
-  return [result, compare, chart, steps, short && h('p', { class: 'hint' }, 'De kans rust op weinig maanden historie; zie Pensioen.'), inputs]
+  return [result, compare, chart, steps, s.short && h('p', { class: 'hint' }, 'De kans rust op weinig maanden historie; zie Pensioen.'), inputs]
 }

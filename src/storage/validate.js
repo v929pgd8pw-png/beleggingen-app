@@ -10,6 +10,7 @@ import { INDEXES } from '../app/etf.js'
 import { HOUSE_LIMITS, INCOME_KINDS } from '../app/household.js'
 import { ESTATE_LIMITS, MARRIAGE, WILLS } from '../app/estate.js'
 import { GIFT_LIMITS } from '../app/gift.js'
+import { KINDS, MIX_LIMITS } from '../app/mix.js'
 import { GOAL_LIMITS, METHODS, PURPOSES } from '../app/goals.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
@@ -146,6 +147,11 @@ const goal = obj({
   purpose: oneOf(...Object.keys(PURPOSES)), born: optional(year), used: bool, method: optional(oneOf(...METHODS)),
 })
 
+const mixRate = optional(range(MIX_LIMITS.rateMin, MIX_LIMITS.rateMax)), mixSigma = optional(range(0, MIX_LIMITS.sigma))
+const mix = obj({
+  shares: optional(range(0, 100)), stockRate: mixRate, stockSigma: mixSigma, bondRate: mixRate, bondSigma: mixSigma, link: optional(range(0, 1)), pension: optional(bool), growth: bool,
+})
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -175,6 +181,9 @@ const shape = obj({
   gift: v => v == null ? null : gift(v),
   // ontbreekt in gegevens van vóór 0.18.0
   goals: v => v === undefined ? [] : list(goal, GOAL_LIMITS.goals)(v),
+  // ontbreken in gegevens van vóór 0.19.0
+  kinds: v => v === undefined ? {} : map(str(300), oneOf(...Object.keys(KINDS)), MIX_LIMITS.kinds)(v),
+  mix: v => v == null ? null : mix(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

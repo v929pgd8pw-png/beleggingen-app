@@ -16,7 +16,7 @@ export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} }, household: null, estate: null, gift: null, goals: [],
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} }, household: null, estate: null, gift: null, goals: [], kinds: {}, mix: null,
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 
@@ -50,7 +50,7 @@ export function putTotal(data, date, value, source = degiroSources(data)[0]?.id)
 export const removeTotal = (data, date, source = degiroSources(data)[0]?.id) => ({ ...data, totals: data.totals.filter(t => t.date !== date || t.source !== source) })
 export const putPrice = (data, isin, date, price) => ({ ...data, prices: [...data.prices.filter(p => p.isin !== isin || p.date !== date), { isin, date, price }] })
 
-const activities = data => degiroSources(data).flatMap(s => s.import.activities).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)))
+export const activities = data => degiroSources(data).flatMap(s => s.import.activities).sort((a, b) => a.date.localeCompare(b.date) || String(a.time).localeCompare(String(b.time)))
 const issues = data => degiroSources(data).flatMap(s => s.import.issues)
 
 /** Een koers van de koersdienst die zoveel afwijkt van je eigen transactieprijs hoort waarschijnlijk bij een ander fonds. */

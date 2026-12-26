@@ -17,7 +17,7 @@ import { quotesScreen, fetchQuotes } from './screens/prices.js'
 
 const TABS = [
   ['overview', 'Overzicht', 'home', overviewScreen], ['history', 'Historie', 'history', historyScreen],
-  ['groups', 'Mijn verdeling', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
+  ['groups', 'Volgende aankoop', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
   ['more', 'Meer', 'more', moreScreen],
 ]
 const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen }

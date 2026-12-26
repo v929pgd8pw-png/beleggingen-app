@@ -21,17 +21,32 @@ function installHint(app) {
     button('Verbergen', () => app.saveMeta({ hintDismissed: true })))
 }
 
-const steps = () => [
-  h('h3', null, 'DEGIRO (CSV)'),
+const degiroSteps = () => [
   h('ol', null,
     h('li', null, 'Log in bij DEGIRO en zet de taal op Nederlands.'),
     h('li', null, 'Ga naar Inbox en dan Rekeningoverzicht.'),
     h('li', null, 'Kies als begindatum een dag vóór je eerste storting.'),
     h('li', null, 'Exporteer als CSV.')),
   h('p', { class: 'hint' }, 'De namen van de menu\u2019s kunnen bij DEGIRO net anders zijn.'),
-  h('h3', null, 'Auréus (PDF)'),
+]
+const aureusSteps = () => [
   h('p', null, 'Gebruik de PDF "Rapportage over de periode …" die je van Auréus krijgt. Meerdere rapporten van verschillende jaren of maanden vullen elkaar aan.'),
 ]
+const steps = () => [h('h3', null, 'DEGIRO (CSV)'), degiroSteps(), h('h3', null, 'Auréus (PDF)'), aureusSteps()]
+
+/** Per aanbieder een eigen kaart; wat je nog niet hebt staat bovenaan. */
+const PROVIDERS = [
+  { kind: 'degiro', what: 'Kies je DEGIRO-bestand (CSV)', accept: '.csv,text/csv,text/comma-separated-values,application/vnd.ms-excel', steps: degiroSteps },
+  { kind: 'aureus', what: 'Kies je Auréus-rapport (PDF)', accept: '.pdf,application/pdf', steps: aureusSteps },
+]
+const missing = app => PROVIDERS.filter(p => !app.data.sources.some(s => s.kind === p.kind))
+
+/** Op het overzicht: laat zien dat een andere aanbieder erbij kan. */
+export const addAccountCard = app => app.demo ? null : missing(app).map(p => card(`Heb je ook ${KIND_NAMES[p.kind]}?`,
+  h('p', null, p.kind === 'aureus'
+    ? 'Voeg je PDF-rapport van Auréus toe. Dan zie je al je beleggingen samen in één totaal.'
+    : 'Voeg je Rekeningoverzicht van DEGIRO toe. Dan zie je al je beleggingen samen in één totaal.'),
+  button(`${KIND_NAMES[p.kind]} toevoegen`, () => app.go('import'))))
 
 export function welcome(app) {
   return [
@@ -148,13 +163,16 @@ export function importScreen(app) {
     ondragover: e => { e.preventDefault(); zone.classList.add('over') },
     ondragleave: () => zone.classList.remove('over'),
     ondrop: e => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) read(app, [...e.dataTransfer.files]) },
-  }, filePicker(app, 'import-file', 'Kies je bestanden (CSV of PDF, meer tegelijk mag)', ACCEPT, files => read(app, files), true),
+  }, filePicker(app, 'import-file', 'Of kies alles tegelijk (CSV en PDF)', ACCEPT, files => read(app, files), true),
     h('p', { class: 'hint wide-only' }, 'Of sleep de bestanden hierheen.'))
   const pending = app.ui.pending ?? []
   return [
     h('h1', null, 'Bestanden inlezen'),
     (app.ui.failed ?? []).map(t => h('p', { class: 'msg bad' }, t + (app.data.sources.length ? ' Je oude gegevens zijn niet veranderd.' : ''))),
-    pending.length ? pending.map(p => preview(app, p)) : [card('Zo haal je de bestanden op', steps()), zone],
+    pending.length ? pending.map(p => preview(app, p)) : [
+      [...PROVIDERS].sort((a, b) => missing(app).includes(b) - missing(app).includes(a)).map(p => card(KIND_NAMES[p.kind],
+        p.steps(), filePicker(app, 'import-' + p.kind, p.what, p.accept, files => read(app, files), true))),
+      zone],
     message(app, 'import'),
     button('Terug', () => { app.ui.pending = app.ui.failed = null; app.go('overview') }, 'link'),
   ]

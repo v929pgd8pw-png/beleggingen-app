@@ -1,4 +1,4 @@
-/** Mijn verdeling > Bedrijven: in welke bedrijven zit je geld, rechtstreeks en via fondsen. */
+/** Volgende aankoop > Bedrijven: in welke bedrijven zit je geld, rechtstreeks en via fondsen. */
 import { h, card, button } from '../dom.js'
 import { pct, num, date } from '../format.js'
 import { field, draft } from '../ui.js'

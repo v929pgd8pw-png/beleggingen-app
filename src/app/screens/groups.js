@@ -1,4 +1,4 @@
-/** Mijn verdeling: eigen groepen en percentages, en de volgende aankoop volgens die verdeling. */
+/** Volgende aankoop: eigen groepen en percentages, en de volgende aankoop volgens die verdeling. */
 import { h, button, card } from '../dom.js'
 import { parseAmount, validIsin, pct, num, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
@@ -152,7 +152,7 @@ function editorView(app) {
   const editor = app.ui.editor
   const step = n => { editor.step = n; app.go('groups') }
   return [
-    h('h1', null, 'Mijn verdeling instellen'),
+    h('h1', null, 'Verdeling instellen'),
     h('div', { class: 'steps' }, ['Groepen', 'Indelen', 'Percentages'].map((label, i) =>
       button(`${i + 1}. ${label}`, () => step(i + 1), '', { 'aria-current': editor.step === i + 1 ? 'step' : null }))),
     [stepNames, stepAssign, stepWeights][editor.step - 1](app, editor),
@@ -211,7 +211,7 @@ const tabs = app => h('div', { class: 'choice', role: 'group', 'aria-label': 'On
 
 export function groupsScreen(app) {
   if (app.ui.editor) return editorView(app)
-  const head = [h('h1', null, 'Mijn verdeling'), tabs(app)]
+  const head = [h('h1', null, 'Volgende aankoop'), tabs(app)]
   if (app.ui.sub === 'bedrijven') return [...head, companiesView(app)]
   if (!app.data.groups.length) return [
     head,

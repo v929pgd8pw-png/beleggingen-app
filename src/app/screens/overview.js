@@ -6,6 +6,7 @@ import { lineChart } from '../chart.js'
 import { dayNumber } from '../../engine/positions.js'
 import { comparisonCard } from './compare.js'
 import { combinedOverview, reportedCards } from './accounts.js'
+import { addAccountCard } from './start.js'
 
 const UNKNOWN = 'nog niet bekend'
 
@@ -50,6 +51,7 @@ export function overviewScreen(app) {
         h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share))))))
         : h('p', null, 'Je hebt nu niets in bezit.'),
       h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
+    addAccountCard(app),
   ]
 }
 

@@ -1,9 +1,10 @@
 /**
- * Minimale tekstuitlezer voor eenvoudige PDF-bestanden (klassieke objecten, FlateDecode, WinAnsi).
+ * Minimale tekstuitlezer voor eenvoudige PDF-bestanden (klassieke objecten, FlateDecode, WinAnsi of
+ * tekens van twee bytes met een vertaaltabel, zoals wkhtmltopdf maakt).
  * Alles in het bestand is onvertrouwd: grenzen op grootte, objecten, uitgepakte bytes en diepte.
  * Uitvoer per pagina: [{ x, y, w, text }], met y gemeten vanaf de bovenkant.
  */
-export const LIMITS = { bytes: 10 * 1024 * 1024, objects: 20000, inflated: 50 * 1024 * 1024, pages: 500, items: 100000, depth: 32 }
+export const LIMITS = { bytes: 10 * 1024 * 1024, objects: 20000, inflated: 50 * 1024 * 1024, pages: 500, items: 100000, depth: 32, chars: 70000 }
 
 export class PdfError extends Error {
   constructor(code, message) { super(message); this.name = 'PdfError'; this.code = code }
@@ -208,6 +209,14 @@ function readContent(s, fonts, box, items, count) {
         advance -= part / 1000 * g.size * g.th
         if (part < -200) text += ' '
       } else if (typeof part === 'string') {
+        if (g.font?.unicode) {
+          for (let i = 0; i + 1 < part.length; i += 2) {
+            const code = part.charCodeAt(i) << 8 | part.charCodeAt(i + 1)
+            advance += ((g.font.widths.get(code) ?? g.font.standard) / 1000 * g.size + g.tc) * g.th
+            text += g.font.unicode.get(code) ?? '\ufffd'
+          }
+          continue
+        }
         for (let i = 0; i < part.length; i++) {
           const code = part.charCodeAt(i)
           const width = g.font?.widths[code - g.font.first]
@@ -262,6 +271,51 @@ function readContent(s, fonts, box, items, count) {
   }
 }
 
+// ---- lettertype met tekens van twee bytes ----
+const codeOf = s => typeof s === 'string' && s.length === 2 ? s.charCodeAt(0) << 8 | s.charCodeAt(1) : null
+const utf16 = s => { let out = ''; for (let i = 0; i + 1 < s.length; i += 2) out += String.fromCharCode(s.charCodeAt(i) << 8 | s.charCodeAt(i + 1)); return out }
+
+/** ToUnicode-tabel: bfchar en bfrange. */
+function readUnicode(s) {
+  const map = new Map(), p = { s, i: 0, refs: false }
+  let list = [], count = 0
+  const put = (code, text) => { if (++count > LIMITS.chars) throw broken(); map.set(code, text) }
+  for (;;) {
+    const v = value(p)
+    if (v === END) return map
+    if (!(v instanceof Op)) { if (list.length < 1000) list.push(v); continue }
+    if (v.value === 'endbfchar') for (let i = 0; i + 1 < list.length; i += 2) {
+      const code = codeOf(list[i])
+      if (code !== null && typeof list[i + 1] === 'string') put(code, utf16(list[i + 1]))
+    }
+    if (v.value === 'endbfrange') for (let i = 0; i + 2 < list.length; i += 3) {
+      const from = codeOf(list[i]), to = codeOf(list[i + 1]), target = list[i + 2]
+      if (from === null || to === null || to < from) continue
+      for (let c = from; c <= to; c++) {
+        if (Array.isArray(target)) { if (typeof target[c - from] === 'string') put(c, utf16(target[c - from])) }
+        else if (typeof target === 'string' && target.length >= 2) {
+          const text = utf16(target)
+          put(c, text.slice(0, -1) + String.fromCharCode(text.charCodeAt(text.length - 1) + c - from))
+        }
+      }
+    }
+    list = []
+  }
+}
+
+/** Breedtes: "begin [b b b]" of "begin eind b". */
+function readWidths(list) {
+  const out = new Map()
+  let count = 0
+  const put = (code, w) => { if (++count > LIMITS.chars) throw broken(); out.set(code, Number(w) || 0) }
+  for (let i = 0; Array.isArray(list) && i < list.length;) {
+    const from = list[i], next = list[i + 1]
+    if (Array.isArray(next)) { next.forEach((w, k) => put(from + k, w)); i += 2 }
+    else { for (let c = from; c <= Math.min(next, 65535); c++) put(c, list[i + 2]); i += 3 }
+  }
+  return out
+}
+
 // ---- document ----
 export async function extractPdf(input) {
   const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input
@@ -304,17 +358,6 @@ export async function extractPdf(input) {
   }
   if (!pages.length) throw broken()
 
-  const fontCache = new Map()
-  const fontOf = ref => {
-    const d = dict(ref)
-    if (fontCache.has(d)) return fontCache.get(d)
-    if (d.get('Subtype')?.value === 'Type0') throw unsupported('lettertype zonder WinAnsi-codering')
-    const widths = resolve(d.get('Widths'))
-    const font = { first: Number(resolve(d.get('FirstChar'))) || 0, widths: Array.isArray(widths) ? widths.map(resolve) : [] }
-    fontCache.set(d, font)
-    return font
-  }
-
   const budget = { left: LIMITS.inflated }, count = { items: 0 }
   const streamOf = async ref => {
     const object = ref instanceof Ref ? objects.get(ref.num) : null
@@ -329,10 +372,27 @@ export async function extractPdf(input) {
     return latin1(await inflate(raw, budget))
   }
 
+  const fontCache = new Map()
+  const fontOf = async ref => {
+    const d = dict(ref)
+    if (fontCache.has(d)) return fontCache.get(d)
+    if (d.get('Subtype')?.value === 'Type0') {
+      if (resolve(d.get('Encoding'))?.value !== 'Identity-H' || !(d.get('ToUnicode') instanceof Ref)) throw unsupported('lettertype zonder tekentabel')
+      const child = dict(resolve(d.get('DescendantFonts'))?.[0]), standard = Number(resolve(child.get('DW')) ?? 1000)
+      const wide = { unicode: readUnicode(await streamOf(d.get('ToUnicode'))), widths: readWidths(resolve(child.get('W'))?.map(resolve)), standard }
+      fontCache.set(d, wide)
+      return wide
+    }
+    const widths = resolve(d.get('Widths'))
+    const font = { first: Number(resolve(d.get('FirstChar'))) || 0, widths: Array.isArray(widths) ? widths.map(resolve) : [] }
+    fontCache.set(d, font)
+    return font
+  }
+
   const out = []
   for (const page of pages) {
     const fonts = new Map()
-    for (const [name, ref] of dict(dict(page.resources).get('Font'))) fonts.set(name, fontOf(ref))
+    for (const [name, ref] of dict(dict(page.resources).get('Font'))) fonts.set(name, await fontOf(ref))
     const box = resolve(page.box)
     const media = Array.isArray(box) && box.length === 4 ? box.map(v => Number(resolve(v)) || 0) : [0, 0, 595, 842]
     let contents = page.node.get('Contents')

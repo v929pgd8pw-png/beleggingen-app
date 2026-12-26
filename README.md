@@ -90,6 +90,9 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Pensioen (`src/app/household.js`, belasting in `src/app/rules.js`): netto-inkomen en uitgaven per maand; een tekort gaat eerst van
   betaalgeld, dan spaargeld, dan beleggingen. Alles in koopkracht van nu. De cijfers van `INCOME_TAX` zijn van 2027 en hebben een
   peildatum; controleer die elk jaar. De korting voor AOW'ers is afgeleid uit de verhouding van de tarieven.
+- Pensioenoverzicht en ING-export (`src/app/intake.js`, `src/app/spending.js`): alleen een voorstel. De regels, namen,
+  rekeningnummers en keuzes staan in het geheugen en verdwijnen na overnemen of herladen; bewaard worden enkel inkomensregels,
+  twee maandbedragen en de onzekerheid. Grote of onduidelijke posten kiest de gebruiker zelf, voordat er iets wordt overgenomen.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
   vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
   Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.

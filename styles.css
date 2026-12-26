@@ -171,3 +171,6 @@ legend { font-weight: 700; padding: 0; }
   nav button[aria-current] { box-shadow: inset 4px 0 0 var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+.hint.block { display: block; }
+.choices select { flex: 0 1 11rem; min-width: 0; font-size: 1rem; padding: .5rem .7rem; border-radius: 10px; border: 1px solid var(--muted); background: var(--bg); color: var(--text); }
+@media (max-width: 480px) { .choices select { flex: 1 1 100%; } }

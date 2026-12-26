@@ -1,5 +1,5 @@
-/** Minimale CSV-lezer (RFC 4180): komma-gescheiden, velden tussen aanhalingstekens, BOM toegestaan. */
-export function parseCsv(text) {
+/** Minimale CSV-lezer (RFC 4180): standaard komma-gescheiden, velden tussen aanhalingstekens, BOM toegestaan. */
+export function parseCsv(text, separator = ',') {
   const rows = []
   let row = [], field = '', quoted = false
   const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
@@ -10,7 +10,7 @@ export function parseCsv(text) {
       else if (s[i + 1] === '"') { field += '"'; i++ }
       else quoted = false
     } else if (c === '"' && field === '') quoted = true
-    else if (c === ',') { row.push(field); field = '' }
+    else if (c === separator) { row.push(field); field = '' }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && s[i + 1] === '\n') i++
       row.push(field); rows.push(row); row = []; field = ''

@@ -5,6 +5,8 @@ import { filePicker, message } from '../ui.js'
 import { lessCoverage, issueSummary, heldPositions } from '../model.js'
 import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES, providerOf, cashDoubt } from '../accounts.js'
 import { ImportError } from '../../import/degiro.js'
+import { readHouse } from '../intake.js'
+import { houseSteps, keepHouse } from './intake.js'
 import { aureusPoints } from '../../engine/portfolio.js'
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -76,26 +78,31 @@ export function welcome(app) {
   ]
 }
 
+const toHouse = app => { app.ui.part = 'pension'; app.go('projection') }
+
 async function read(app, files) {
   if (app.ui.reading) return
   app.ui.reading = true
   app.ui.pending = []
   app.say('import', 'Bezig met lezen…')
   const failed = []
-  let n = 0
+  let n = 0, house = 0
   for (const file of files) {
     try {
-      const parsed = await readFile(new Uint8Array(await file.arrayBuffer()), new Date().toISOString())
+      const bytes = new Uint8Array(await file.arrayBuffer()), own = await readHouse(bytes)
+      if (own) { keepHouse(app, own); house++; continue }
+      const parsed = await readFile(bytes, new Date().toISOString())
       app.ui.pending.push({ ...parsed, key: ++n, file: file.name, target: null, label: '' })
     } catch (e) {
-      const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Kies het Rekeningoverzicht van DEGIRO (CSV), de transacties van Saxo (Excel) of de rapportage van Auréus (PDF).'
+      const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Kies het Rekeningoverzicht van DEGIRO (CSV), de transacties van Saxo (Excel), de rapportage van Auréus (PDF), een pensioenoverzicht (PDF) of een ING-export (CSV).'
       failed.push(`${file.name}: ${text}`)
     }
   }
   app.ui.reading = false
   app.ui.failed = failed
   app.ui.messages = {}
-  app.announce(app.ui.pending.length ? 'Gelezen. Controleer en bewaar.' : failed.join(' '))
+  app.announce(app.ui.pending.length || house ? 'Gelezen. Controleer en bewaar.' : failed.join(' '))
+  if (house && !app.ui.pending.length && !failed.length) return toHouse(app)
   app.go('import')
 }
 
@@ -189,9 +196,12 @@ export function importScreen(app) {
   return [
     h('h1', null, 'Bestanden inlezen'),
     (app.ui.failed ?? []).map(t => h('p', { class: 'msg bad' }, t + (app.data.sources.length ? ' Je oude gegevens zijn niet veranderd.' : ''))),
+    app.ui.intake && card('Pensioen en uitgaven', h('p', null, 'Je pensioenoverzicht of bankexport is gelezen. Controleer het bij Projectie, onderdeel Pensioen.'), button('Controleer pensioen en uitgaven', () => toHouse(app))),
     pending.length ? pending.map(p => preview(app, p)) : [
       [...PROVIDERS].sort((a, b) => (b.kind === app.ui.wanted) - (a.kind === app.ui.wanted) || missing(app).includes(b) - missing(app).includes(a)).map(p => card(KIND_NAMES[p.kind],
         p.steps(), filePicker(app, 'import-' + p.kind, p.what, p.accept, files => read(app, files), true))),
+      card('Pensioen en uitgaven', h('p', null, 'Voor de pensioensimulatie bij Projectie.'), houseSteps(),
+        filePicker(app, 'import-house', 'Kies je pensioenoverzicht (PDF) of ING-export (CSV)', '.pdf,.csv,application/pdf,text/csv,text/comma-separated-values,application/vnd.ms-excel', files => read(app, files), true)),
       zone],
     message(app, 'import'),
     button('Terug', () => { app.ui.pending = app.ui.failed = app.ui.wanted = null; app.go('overview') }, 'link'),

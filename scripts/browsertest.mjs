@@ -1,7 +1,7 @@
 /**
  * Echte browsertest via het DevTools-protocol (Edge of Chrome, zonder npm-pakketten).
  * node scripts/browsertest.mjs [map-voor-schermafbeeldingen]    (BROWSER=pad voor een andere browser)
- * PART=pensioen of PART=basis draait één helft; samen tegelijk is sneller. Zonder PART alles.
+ * PART=pensioen, PART=inlezen of PART=basis draait één deel; tegelijk is sneller. Zonder PART alles.
  * Gebruikt een tijdelijk profiel en alleen verzonnen gegevens; stopt alleen wat hij zelf start.
  */
 import { saxoReport } from '../tests/fixtures/saxo.mjs'
@@ -12,6 +12,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { serve } from './serve.mjs'
 import { demoCsv, DEMO_FUNDS } from '../src/app/demo.js'
+import { bankCsv, bankRows, togetherPdf } from '../tests/fixtures/house.mjs'
 import { aureusReport } from '../tests/fixtures/aureus.mjs'
 import { MONTHS, monthEnd } from '../src/engine/portfolio.js'
 import { localDate, isinCheckDigit } from '../src/app/format.js'
@@ -204,9 +205,75 @@ const pdfFile = path.join(tmp, 'verzonnen-rapport.pdf')
 writeFileSync(pdfFile, recentReport())
 const xlsxFile = path.join(tmp, 'verzonnen-saxo.xlsx')
 writeFileSync(xlsxFile, saxoReport({ year: 2024 }))
+const houseFile = path.join(tmp, 'verzonnen-pensioen.pdf'), bankFile = path.join(tmp, 'verzonnen-bank.csv')
+writeFileSync(houseFile, togetherPdf())
+writeFileSync(bankFile, bankCsv([...bankRows(), ['2025-05-05', EVIL, '', 'BA', 'Af', 1500]]))
 const newFund = 'XFDEMONIEU0' + isinCheckDigit('XFDEMONIEU0')
 
 /** Pensioensimulatie: voorbeeld bekijken en aanpassen, daarna zelf invullen en bewaren. */
+async function intake() {
+  const sums = () => js(`document.querySelector('#intake-sums').innerText.replace(/\\u00a0/g, ' ')`)
+  await click('Kies je bestanden')
+  await upload('#import-file', csvFile)
+  await click('Bewaren')
+  await see('Rendement')
+  await click('Meer')
+  await click('Bestanden inlezen')
+  await see('Voor de pensioensimulatie bij Projectie.')
+  await upload('#import-house', houseFile, bankFile)
+  await see('Pensioenoverzicht controleren')
+  await see('Uitgaven controleren')
+  await see('Een indicatief pensioen staat niet vast.')
+  await see('€ 5.000')
+  await see('Stichting Pensioenfonds Voorbeeld')
+  await click('Voorstel nakijken (4 grootste)')
+  await click('Bijschrijvingen (1)')
+  assert.match(await sums(), /Nog te kiezen \(3\)/)
+  assert.ok(!await js(`!!document.querySelector('#app img[src="x"], #app script')`), 'tekst uit het bestand blijft tekst')
+  await widths('pensioen-inlezen')
+  await click('Uitgaven overnemen')
+  await see('Kies eerst wat voor uitgave dit is')
+  const pick = (name, value) => js(`(() => { const el = [...document.querySelectorAll('.choices select')].find(s => s.getAttribute('aria-label').includes(${q(name)})); el.value = ${q(value)}; el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  await pick('Proefgarage', 'once')
+  await pick('Mw Voorbeeld', 'living')
+  await pick('onerror', 'skip')
+  await until(`!document.querySelector('#intake-sums').innerText.includes('Nog te kiezen')`, 'alles gekozen')
+  assert.match(await sums(), /800[\s\S]*500[\s\S]*1\.300/)
+  await type('Welk bedrag gebruiken?', 'built')
+  await see('€ 25.000')
+  await type('Welk bedrag gebruiken?', 'reach')
+  await see('€ 30.000')
+  await click('Pensioen overnemen')
+  await see('AOW en pensioen overgenomen.')
+  await see('AOW: € 14.000')
+  await click('Uitgaven overnemen')
+  await see('Uitgaven overgenomen.')
+  await see('Samen: € 1.300 per maand')
+  const stored = await js(`new Promise((ok, no) => { indexedDB.databases().then(async list => { const out = []; for (const { name } of list) await new Promise(done => { const o = indexedDB.open(name); o.onsuccess = async () => { const db = o.result; for (const s of db.objectStoreNames) await new Promise(d => { const g = db.transaction(s).objectStore(s).getAll(); g.onsuccess = () => { out.push(g.result); d() } }); db.close(); done() } }); ok(JSON.stringify(out)) }, no) })`)
+  assert.ok(stored.includes('"living":500'), 'bedragen bewaard')
+  for (const secret of ['Proefgarage', 'Woningstichting', 'NL00PROE', 'P. Proef', 'Proeffonds', '123456', '98765', 'Sociale']) assert.ok(!stored.includes(secret), 'niet bewaard: ' + secret)
+  await upload('#intake-file', wrongFile)
+  await see('Dit is geen pensioenoverzicht (PDF) en geen ING-export (CSV).')
+  await upload('#intake-file', bankFile)
+  await see('Uitgaven controleren')
+  await click('Bankexport niet gebruiken')
+  await until(`!document.getElementById('intake-bank')`, 'weggelegd')
+  await commit('Waarde van je beleggingen nu', '80000')
+  await slide('f-pro-pen-rate', '4')
+  await until(`!!document.querySelector('#pen-result:not(.busy) .big')`, 'pensioenuitkomst')
+  await reload()
+  await click('Projectie'); await click('Pensioen')
+  await see('Samen: € 1.300 per maand')
+  await see('AOW: € 13.500')
+  await widths('pensioen-ingelezen')
+  step('inlezen: pensioenoverzicht en bankexport controleren, kiezen, overnemen en niets anders bewaren')
+  await click('Meer')
+  await type('Typ WIS', 'WIS')
+  await click('Alles wissen')
+  await see('Kies je bestanden')
+  await until(`navigator.serviceWorker.ready.then(() => caches.keys()).then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.keys())))).then(l => l.flat().length > 20)`, 'app weer offline klaar')
+}
+
 async function pension() {
   const open = async () => { await click('Projectie'); await click('Pensioen'); await until(`document.getElementById('part-pension')?.getAttribute('aria-pressed') === 'true'`, 'subtab') }
   const ready = () => until(`!!document.querySelector('#pen-result:not(.busy) .big')`, 'pensioenuitkomst')
@@ -325,8 +392,9 @@ async function pension() {
 try {
   await connect()
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true })
-  if (PART !== 'basis') await pension()
-  if (PART !== 'pensioen') {
+  if (PART !== 'basis' && PART !== 'inlezen') await pension()
+  if (PART === 'inlezen' || !PART) { await send('Page.navigate', { url: origin + '/' }); await intake() }
+  if (PART !== 'pensioen' && PART !== 'inlezen') {
   await send('Page.navigate', { url: origin + '/' })
   await see('Je bestanden blijven op dit apparaat')
   await until('navigator.serviceWorker.controller !== null', 'service worker')

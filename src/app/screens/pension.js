@@ -14,6 +14,7 @@ import {
 } from '../household.js'
 import { controls, simulation } from './controls.js'
 import { model } from './growth.js'
+import { intakePicker, intakeReview } from './intake.js'
 
 const percent = v => v.toFixed(2).replace('.', ',') + '%'
 const MONTH = new Intl.DateTimeFormat('nl-NL', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -153,8 +154,9 @@ export function pensionScreen(app) {
   const house = app.data.household ?? defaultHousehold(), today = app.today(), first = monthIndex(today) + 1, save = patch => change(app, patch)
   const rate = house.rate ?? m.rate, lack = missing(house), needStart = m.start == null, needRate = rate == null
   const setRate = v => save({ rate: Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10)) })
+  const review = intakeReview(app, save, ui)
   const inputs = [
-    peopleCard(app, house), incomeCard(app, house, ui), spendCard(app, house, ui, first),
+    intakePicker(app), peopleCard(app, house), incomeCard(app, house, ui), spendCard(app, house, ui, first),
     card('Aannames',
       needStart && number('pen-start', 'Waarde van je beleggingen nu (euro)', null, 1e12, v => app.update(d => ({ ...d, forecast: { ...d.forecast, start: v } })), { secret: true, hint: 'Je huidige waarde is niet bekend; vul zelf een bedrag in. Het geldt ook voor Groei.' }),
       slider('pen-rate', 'Beleggingen: rendement per jaar', needRate ? 'nog niet gekozen' : percent(rate), needRate ? 0 : Math.min(RATE_MAX, Math.max(RATE_MIN, rate)), RATE_MIN, RATE_MAX, 0.1, percent, setRate),
@@ -168,7 +170,7 @@ export function pensionScreen(app) {
   ]
   if (lack || needStart || needRate) {
     const step = { people: 'Vul eerst in voor wie je rekent.', income: 'Vul nu het inkomen in.', spend: 'Vul nu de uitgaven in.' }[lack] ?? (needStart ? 'Vul bij Aannames de waarde van je beleggingen in.' : 'Kies bij Aannames een rendement.')
-    return [card('Hoe lang gaat je vermogen mee?', h('p', null, 'Zie hoeveel je per jaar inteert op je vermogen als je met pensioen bent.'), h('p', { class: 'msg', id: 'pen-step' }, step)), inputs]
+    return [review, card('Hoe lang gaat je vermogen mee?', h('p', null, 'Zie hoeveel je per jaar inteert op je vermogen als je met pensioen bent.'), h('p', { class: 'msg', id: 'pen-step' }, step)), inputs]
   }
 
   const now = m.savings.now, wealth = { invest: m.start, saved: now.start, fixed: now.fixed }, total = wealth.invest + wealth.saved + wealth.fixed
@@ -232,5 +234,5 @@ export function pensionScreen(app) {
       h('p', { class: 'hint' }, 'Een tekort gaat eerst van je betaalrekening, dan van je spaargeld en pas daarna van je beleggingen. Wat overblijft gaat naar je spaargeld. De maandinleg bij Groei telt hier niet mee. De waarde van je huis telt niet mee, want daar kun je niet zomaar van leven.'),
       h('p', { class: 'hint' }, `Inkomstenbelasting met de cijfers van ${INCOME_TAX.year} (Belastingdienst, peildatum ${INCOME_TAX.peildatum}); de bedragen stijgen mee met de inflatie. Niet meegerekend: hypotheekrenteaftrek, eigenwoningforfait, toeslagen, andere aftrekposten en het effect van box 3-inkomen op je heffingskortingen.`),
       h('p', { class: 'hint' }, 'Box 3 met de instellingen van Groei. Die bedragen stijgen niet mee, dus de belasting is op lange termijn eerder te hoog dan te laag. Vanaf het nieuwe stelsel betaal je bij verkoop over de koerswinst; verlies wordt niet verrekend met latere jaren.')))
-  return [result, chart, periods, margins, perYear, inputs]
+  return [review, result, chart, periods, margins, perYear, inputs]
 }

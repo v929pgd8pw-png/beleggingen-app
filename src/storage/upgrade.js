@@ -10,6 +10,6 @@ export function upgradeData(data) {
   return {
     ...rest, sources,
     totals: Array.isArray(totals) ? totals.map(t => imported ? { source: FIRST_ID, ...t } : t).filter(() => imported) : totals,
-    symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [],
+    symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {},
   }
 }

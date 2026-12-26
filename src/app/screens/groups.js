@@ -4,7 +4,6 @@ import { parseAmount, validIsin, pct, num, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
 import { quoteLink, quoteHelp } from '../quotes.js'
 import { purchase, splitEvenly, fundNames, heldPositions, managedPositions, latestPrice, outdatedPrices, putPrice, blockedSources } from '../model.js'
-import { companiesView } from './companies.js'
 import { validateGroups } from '../../engine/allocation.js'
 
 const DISCLAIMER = 'Dit rekent jouw eigen percentages door. Het is geen beleggingsadvies.'
@@ -205,14 +204,9 @@ async function savePrice(app, isin) {
   }
 }
 
-const tabs = app => h('div', { class: 'choice', role: 'group', 'aria-label': 'Onderdeel' },
-  [['verdeling', 'Verdeling'], ['bedrijven', 'Bedrijven']].map(([id, label]) =>
-    button(label, () => { app.ui.sub = id; app.refresh() }, '', { id: 'sub-' + id, 'aria-pressed': String((app.ui.sub ?? 'verdeling') === id) })))
-
 export function groupsScreen(app) {
   if (app.ui.editor) return editorView(app)
-  const head = [h('h1', null, 'Volgende aankoop'), tabs(app)]
-  if (app.ui.sub === 'bedrijven') return [...head, companiesView(app)]
+  const head = h('h1', null, 'Volgende aankoop')
   if (!app.data.groups.length) return [
     head,
     card(null, h('p', null, 'Stel zelf in hoe je je geld wilt verdelen, in 3 stappen. Daarna zie je wat je volgens die verdeling als volgende koopt.'),

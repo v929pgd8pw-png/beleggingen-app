@@ -144,7 +144,7 @@ async function widths(name) {
       .filter(e => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map(e => e.outerHTML.slice(0, 80))`)
     assert.deepEqual(small, [], `${name}: te kleine knoppen bij ${width}px`)
     if (shots) {
-      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen)/.test(name) })
+      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen|kwaad-Spreiding)/.test(name) })
       writeFileSync(path.join(shots, `${name}-${width}.png`), Buffer.from(data, 'base64'))
     }
   }
@@ -234,19 +234,31 @@ try {
   await see('Totaal vermogen')
   await see('Spaargeld (')
   await widths('voorbeeld-overzicht')
-  for (const [tab, expect] of [['Historie', 'Dividend per jaar'], ['Volgende aankoop', 'Volgende aankoop volgens jouw verdeling'], ['Projectie', 'Een rekenvoorbeeld'], ['Meer', 'Privacy']]) {
+  for (const [tab, expect] of [['Historie', 'Dividend per jaar'], ['Spreiding', 'Grootste regio'], ['Volgende aankoop', 'Volgende aankoop volgens jouw verdeling'], ['Projectie', 'Een rekenvoorbeeld'], ['Meer', 'Privacy']]) {
     await click(tab)
     await see(expect)
     await widths('voorbeeld-' + tab.replace(' ', '-'))
   }
-  await click('Volgende aankoop')
-  await click('Bedrijven')
+  await click('Spreiding')
   await see('Voorbeeld Chips NV')
   await see('Niet te herleiden tot een bedrijf')
   await widths('voorbeeld-bedrijven')
-  await type('Naam van het bedrijf', 'proefpharma')
+  // tik op de kaart en op een vlak geeft de herkomst
+  await js(`document.querySelector('[data-region=eu]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+  await until(`document.querySelector('#regions-eu').getAttribute('aria-expanded') === 'true' && document.querySelector('.region.chosen')`, 'regio gekozen')
+  await js(`document.querySelector('.tile').dispatchEvent(new MouseEvent('click', { bubbles: true }))`)
+  await until(`document.querySelector('.tile.chosen')`, 'sector gekozen')
+  await widths('voorbeeld-spreiding-gekozen')
+  await type('Zoek een bedrijf', 'proefpharma')
   await until(`document.querySelectorAll('ul.companies > li').length === 1`, 'zoeken')
-  await click('Verdeling')
+  await js(`document.querySelector('[aria-label="Verdeling aanpassen van Voorbeeld Wereldfonds"]').click()`)
+  await type('Technologie', '95')
+  await click('Verdeling bewaren')
+  await see('Dat mag hooguit 100% zijn')
+  await widths('voorbeeld-verdeling-invullen')
+  await type('Technologie', '20')
+  await click('Verdeling bewaren')
+  await see('Verdeling bewaard.')
   await click('Historie')
   await see('Volgens Auréus')
   assert.match((await text()).replace(/\u00a0/g, ' '), /\d{4}: gestort € 3\.000/, 'storting onder het jaar')
@@ -579,8 +591,8 @@ try {
   await see('DEGIRO: kwaad.csv')
   await click('Bewaren')
   await see(EVIL)
-  assert.equal(await js('document.querySelectorAll("#app img, #app script").length'), 0)
-  for (const tab of ['Volgende aankoop', 'Historie', 'Overzicht']) { await click(tab); await widths('kwaad-' + tab.replace(' ', '-')) }
+  assert.equal(await js('[...document.querySelectorAll("#app img, #app script")].filter(e => e.getAttribute("src") !== "icons/icon-192.png").length'), 0)
+  for (const tab of ['Volgende aankoop', 'Historie', 'Spreiding', 'Overzicht']) { await click(tab); await widths('kwaad-' + tab.replace(' ', '-')) }
   assert.deepEqual(dialogs.filter(d => /^[12]$/.test(d)), [])
   step('kwaadaardige tekst blijft tekst')
 
@@ -603,7 +615,7 @@ try {
   await until('document.querySelector("#hide")?.checked === false', 'vinkje uit')
   await js(`document.querySelector('[aria-label^="Verwijder rekening"]').click()`)
   await until(`!document.querySelector('[aria-label^="Verwijder rekening"]')`, 'rekening weg')
-  for (const tab of ['Historie', 'Volgende aankoop', 'Overzicht']) { await click(tab); await see('Voeg je beleggingen toe') }
+  for (const tab of ['Historie', 'Spreiding', 'Volgende aankoop', 'Overzicht']) { await click(tab); await see('Voeg je beleggingen toe') }
   await see('€ 1.980,00')
   await widths('alleen-bank')
   await click('Projectie')
@@ -677,11 +689,11 @@ try {
   await click('Per maand')
   await widths('vergelijking-samen')
   assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
-  await click('Volgende aankoop')
-  await click('Bedrijven')
+  await click('Spreiding')
   await see('Voorbeeld Chips')
+  await see('Nog niet bekend')
   await widths('bedrijven')
-  await click('Verdeling')
+  await click('Volgende aankoop')
   await click('Verdeling instellen')
   await click('Elke positie een eigen groep')
   await click('Verdeel gelijk')
@@ -722,7 +734,7 @@ try {
   step('nieuwe versie pas na een tik, gegevens blijven')
 
   assert.equal(await js('location.pathname + location.search + location.hash'), '/')
-  assert.equal(await js('document.title'), 'Mijn beleggingen')
+  assert.equal(await js('document.title'), 'Vermogensbeheer')
   const cached = await js(`caches.keys().then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.keys())))).then(l => l.flat().map(r => r.url))`)
   assert.ok(cached.length > 20 && cached.every(u => u.startsWith(origin) && !u.includes('?')), 'cache bevat iets anders dan de app')
   const foreign = requests.filter(r => !r.url.startsWith(origin + '/') && !/^(data|blob|about|chrome|edge):/.test(r.url) && !SERVICES.some(h => r.url.startsWith(`https://${h}/`)))

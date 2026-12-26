@@ -1,6 +1,6 @@
 {
-  "name": "Mijn beleggingen",
-  "short_name": "Beleggingen",
+  "name": "Vermogensbeheer",
+  "short_name": "Vermogen",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",

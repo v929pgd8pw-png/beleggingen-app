@@ -10,6 +10,7 @@ import { welcome, importScreen, firstFile } from './screens/start.js'
 import { overviewScreen, historyScreen } from './screens/overview.js'
 import { updateScreen } from './screens/update.js'
 import { groupsScreen } from './screens/groups.js'
+import { spreadScreen } from './screens/spread.js'
 import { projectionScreen } from './screens/projection.js'
 import { moreScreen, restoreScreen } from './screens/more.js'
 import { datesScreen } from './screens/accounts.js'
@@ -18,12 +19,12 @@ import { quotesScreen, fetchQuotes } from './screens/prices.js'
 
 const TABS = [
   ['overview', 'Overzicht', 'home', overviewScreen], ['history', 'Historie', 'history', historyScreen],
-  ['groups', 'Volgende aankoop', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
+  ['spread', 'Spreiding', 'world', spreadScreen], ['groups', 'Volgende aankoop', 'split', groupsScreen], ['projection', 'Projectie', 'future', projectionScreen],
   ['more', 'Meer', 'more', moreScreen],
 ]
 const PAGES = { import: importScreen, update: updateScreen, restore: restoreScreen, quotes: quotesScreen, dates: datesScreen, wealth: wealthScreen }
 /** Alleen banksaldo's: deze schermen hebben eerst een beleggingsbestand nodig. */
-const NEED_FILE = ['history', 'groups']
+const NEED_FILE = ['history', 'spread', 'groups']
 
 const real = createStore(idbBackend())
 let store = real, queue = Promise.resolve()
@@ -80,7 +81,8 @@ export const app = {
     this.ui.run = 0
     this.ui.editor = this.ui.pending = this.ui.restore = this.ui.backupFile = this.ui.failed = this.ui.quoteResult = null
     this.ui.fetching?.abort.abort()
-    this.ui.hasKey = this.ui.sub = undefined
+    this.ui.spread = null
+    this.ui.hasKey = undefined
   },
   async startDemo() {
     const state = demoState()
@@ -153,7 +155,7 @@ export function render() {
   const active = document.activeElement, focused = active?.id, caret = [active?.selectionStart, active?.selectionEnd]
   root.className = hasData ? 'with-nav' : ''
   root.replaceChildren(
-    hasData ? h('nav', { 'aria-label': 'Hoofdmenu' }, TABS.map(([key, label, pic]) =>
+    hasData ? h('nav', { 'aria-label': 'Hoofdmenu' }, h('p', { class: 'brand' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 40, height: 40 }), 'Vermogens\u00adbeheer'), TABS.map(([key, label, pic]) =>
       h('button', { type: 'button', 'aria-current': key === route ? 'page' : null, onclick: () => app.go(key) }, icon(pic), h('span', null, label)))) : '',
     h('main', null, banners(), screen(app)),
     h('footer', null, `Versie ${app.version}`),

@@ -4,6 +4,7 @@ import { isDate, validIsin } from '../app/format.js'
 import { defaultForecast, HORIZONS, RATE_MIN, RATE_MAX } from '../app/projection.js'
 import { upgradeData } from './upgrade.js'
 import { LIMITS } from '../app/accounts.js'
+import { MAX_SUM, NONE, REGIONS, SECTORS } from '../app/spread.js'
 import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
@@ -95,6 +96,11 @@ const price = v => plain(v) && Object.hasOwn(v, 'source')
 const balances = list(obj({ date, value: range(-BANK_LIMITS.value, BANK_LIMITS.value) }), BANK_LIMITS.balances)
 const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), rate: v => optional(range(0, BANK_LIMITS.rate))(v ?? null), balances: v => v?.length ? balances(v) : fail() })
 
+const weights = kinds => v => {
+  const clean = map(oneOf(...kinds.map(k => k.id), NONE.id), range(0, 100), 20)(v)
+  return Object.values(clean).reduce((t, x) => t + x, 0) <= MAX_SUM + 1e-6 ? clean : fail()
+}
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -112,6 +118,8 @@ const shape = obj({
     splits: list(obj({ isin, date, factor: positive }), 500),
   }),
   types: map(isin, oneOf('aandeel', 'fonds'), 1000),
+  // ontbreekt in gegevens van vóór 0.10.0; procenten per fonds, samen hooguit 100 (plus afronding)
+  splits: v => v === undefined ? {} : map(isin, obj({ regions: weights(REGIONS), sectors: weights(SECTORS) }), 500)(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

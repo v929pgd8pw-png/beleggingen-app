@@ -25,6 +25,7 @@ const ICONS = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10',
   history: 'M4 4v16h16M7 15l4-5 3 3 5-7',
   split: 'M12 3a9 9 0 1 0 9 9h-9zM15 3.5a9 9 0 0 1 5.5 5.5H15z',
+  world: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   future: 'M4 18L20 6M12 6h8v8',
   more: 'M4 6h16M4 12h16M4 18h16',
 }

@@ -15,7 +15,7 @@ export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [],
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {},
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 
@@ -450,7 +450,7 @@ export function companyView(data, today, dataset = null) {
     if (cash) positions.push({ isin: `a:${src.id}:cash`, name: `${CASH_NAME} (${src.name})`, value: cash, isFund: true })
   }
   const result = exposures(positions, contents)
-  return { ...result, positions, names: new Map(positions.map(p => [p.isin, p.name])) }
+  return { ...result, positions, contents, names: new Map(positions.map(p => [p.isin, p.name])) }
 }
 
 // ---- koersen ----

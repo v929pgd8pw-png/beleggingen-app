@@ -54,6 +54,7 @@ export const firstFile = app => [card('Voeg je beleggingen toe', h('p', null, 'L
 
 export function welcome(app) {
   return [
+    h('p', { class: 'brand' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 56, height: 56 }), 'Vermogensbeheer'),
     h('h1', null, 'Je beleggingen in één overzicht'),
     h('p', null, 'Kies je bestanden van DEGIRO en Auréus. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
     h('p', { class: 'promise' }, 'Je bestanden blijven op dit apparaat. Niemand anders kan ze zien, ook de maker niet.'),

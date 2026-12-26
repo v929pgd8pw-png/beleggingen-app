@@ -16,6 +16,9 @@ node scripts/sources-smoke.mjs <bestanden...>   # inlezen en combineren, alleen 
   **Auréus**-rapportage (PDF). De soort volgt uit de inhoud.
 - `src/engine/` posities, rendement, momentopname en aankoop volgens eigen streefgewichten; `portfolio.js` voegt
   rekeningen samen, `companies.js` rekent belangen per bedrijf, `benchmark.js` vergelijkt met VWCE.
+- Spreiding (`src/app/spread.js`): regio's op een stippenkaart, sectoren als vlakken, bedrijven als balken. Bronnen: eigen invoer per
+  fonds (`splits`), het Auréus-rapport en bij losse aandelen de landcode in de ISIN. Onbekend blijft zichtbaar en wordt niet geschat.
+  De kaart (`worldmap.js`) komt uit `scripts/make-map.mjs`, de iconen uit `scripts/make-icons.py`.
 - `src/prices/` automatische weekkoersen (alleen met een eigen sleutel). Dit is de enige map die iets opvraagt.
 - Projectie (`src/app/projection.js`): vaste scenario's of Monte Carlo, netto na kosten, box 3 en inflatie. Instellingen zitten
   in de gegevens en de back-up (schema 3: meerdere rekeningen; gegevens en back-ups van schema 1 en 2 worden omgezet). Een back-up van

@@ -1,0 +1,28 @@
+# Moet slagen voordat een commit op main mag; main wordt direct gepubliceerd.
+name: Tests
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHON: python3
+    steps:
+      # vastgezet op commit, zodat een verplaatste tag geen andere code kan draaien
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # geen npm ci: de tests hebben geen pakketten nodig
+      - run: npm test

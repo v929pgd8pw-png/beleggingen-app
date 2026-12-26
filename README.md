@@ -60,6 +60,9 @@ Hosting: Cloudflare Workers met alleen statische bestanden (`wrangler.jsonc`), g
 geen code op de server en logboeken staan uit. Productie volgt alleen de tak `main`.
 
 - Deploy command `npx wrangler deploy`; die bouwt `dist/` zelf (`build` in `wrangler.jsonc`). Optioneel als build command: `npm test`.
+- `main` is beschermd: alleen commits waarop de GitHub-controle `tests` is geslaagd, geen force-push. Push dus eerst een branch, wacht op
+  de controle en zet daarna dezelfde commit op `main` (`git push origin <branch>:main`). Niet samenvoegen via de knop op GitHub: die
+  zet de profielnaam en het e-mailadres in de openbare commit.
 - `dist/` bevat uitsluitend de app. Test precies dat pakket met `APP_ROOT=dist node scripts/browsertest.mjs`.
 - Verhoog bij elke wijziging `src/app/version.js`, anders krijgen gebruikers de nieuwe versie niet.
 - Laat Web Analytics uit en zet "Enable Preview Builds" uit.

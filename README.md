@@ -1,6 +1,6 @@
 # beleggingen-app
 
-Beleggingsoverzicht (PWA) dat op het eigen apparaat draait. Je kiest je bestanden van DEGIRO (CSV) en
+Beleggingsoverzicht (PWA) dat op het eigen apparaat draait. Je kiest je bestanden van DEGIRO (CSV), Saxo (Excel) en
 Auréus (PDF), ziet het totaal en het rendement, stelt je eigen verdeling in en ziet de volgende aankoop. Geen server
 met gegevens, geen afhankelijkheden, geen bouwstap.
 
@@ -13,14 +13,19 @@ node scripts/sources-smoke.mjs <bestanden...>   # inlezen en combineren, alleen 
 ```
 
 - `src/import/` leest het DEGIRO-**Rekeningoverzicht** (CSV, Nederlands, vanaf de eerste storting) en de
-  **Auréus**-rapportage (PDF). De soort volgt uit de inhoud.
+  **Auréus**-rapportage (PDF) en de transactie-export van **Saxo** (`saxo.js`, met een eigen kleine Excel-lezer `xlsx.js`). Een Saxo-rekening
+  wordt bewaard als transactierekening (`kind: 'degiro'`, `broker: 'saxo'`). De soort volgt uit de inhoud.
 - `src/engine/` posities, rendement, momentopname en aankoop volgens eigen streefgewichten; `portfolio.js` voegt
   rekeningen samen, `companies.js` rekent belangen per bedrijf, `benchmark.js` vergelijkt met VWCE.
 - Spreiding (`src/app/spread.js`): regio's op een stippenkaart, sectoren als vlakken, bedrijven als balken. Bronnen: eigen invoer per
   fonds (`splits`), het Auréus-rapport en bij losse aandelen de landcode in de ISIN. Onbekend blijft zichtbaar en wordt niet geschat.
   De kaart (`worldmap.js`) komt uit `scripts/make-map.mjs`, de iconen uit `scripts/make-icons.py`.
+- Rendement per bron en per positie (`src/app/yields.js`): MWR per kalenderjaar en over de looptijd. Spaargeld rekent met ingevulde
+  rente; Auréus-fondsen met het resultaat per fonds in het rapport (beide een benadering, gemarkeerd met ≈).
+- Grafieken (`src/app/chart.js`): ronde aswaarden en een afleesregel (aanraken, muis of pijltjestoetsen).
 - `src/prices/` automatische weekkoersen (alleen met een eigen sleutel). Dit is de enige map die iets opvraagt.
-- Projectie (`src/app/projection.js`): vaste scenario's of Monte Carlo, netto na kosten, box 3 en inflatie. Instellingen zitten
+- Projectie (`src/app/projection.js`): vaste scenario's of Monte Carlo, netto na kosten, box 3 en inflatie. Standaard je eigen
+  MWR en de volatiliteit uit de maandrendementen van alle rekeningen samen (minstens 6 maanden). Instellingen zitten
   in de gegevens en de back-up (schema 3: meerdere rekeningen; gegevens en back-ups van schema 1 en 2 worden omgezet). Een back-up van
   0.6.0 kan niet in een oudere versie worden teruggezet. De belastingregels hebben een peildatum (`BOX3`); controleer die elk jaar.
 - `src/storage/` IndexedDB (met revisiecontrole) en versleutelde back-up.

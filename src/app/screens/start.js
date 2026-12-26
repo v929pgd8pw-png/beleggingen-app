@@ -1,13 +1,14 @@
-/** Welkom en het inlezen van bestanden: DEGIRO (CSV) en Auréus (PDF). */
+/** Welkom en het inlezen van bestanden: DEGIRO (CSV), Saxo (Excel) en Auréus (PDF). */
 import { h, button, card } from '../dom.js'
 import { date } from '../format.js'
 import { filePicker, message } from '../ui.js'
 import { lessCoverage, issueSummary, heldPositions } from '../model.js'
-import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES } from '../accounts.js'
+import { readFile, addFile, suggestTarget, defaultName, mergeAureus, KIND_NAMES, providerOf } from '../accounts.js'
 import { ImportError } from '../../import/degiro.js'
 import { aureusPoints } from '../../engine/portfolio.js'
 
-const ACCEPT = '.csv,.pdf,text/csv,application/pdf,text/comma-separated-values,application/vnd.ms-excel'
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const ACCEPT = '.csv,.pdf,.xlsx,' + XLSX + ',text/csv,application/pdf,text/comma-separated-values,application/vnd.ms-excel'
 
 function installHint(app) {
   const ua = navigator.userAgent
@@ -29,34 +30,41 @@ const degiroSteps = () => [
     h('li', null, 'Exporteer als CSV.')),
   h('p', { class: 'hint' }, 'De namen van de menu\u2019s kunnen bij DEGIRO net anders zijn.'),
 ]
+const saxoSteps = () => [
+  h('ol', null,
+    h('li', null, 'Log in bij Saxo en zet de taal op Nederlands.'),
+    h('li', null, 'Ga naar je rekening en open Transacties.'),
+    h('li', null, 'Kies als begindatum een dag vóór je eerste storting.'),
+    h('li', null, 'Exporteer naar Excel (xlsx) en bewaar het bestand ongewijzigd.')),
+  h('p', { class: 'hint' }, 'De namen van de menu\u2019s kunnen bij Saxo net anders zijn.'),
+]
 const aureusSteps = () => [
   h('p', null, 'Gebruik de PDF "Rapportage over de periode …" die je van Auréus krijgt. Meerdere rapporten van verschillende jaren of maanden vullen elkaar aan.'),
 ]
-const steps = () => [h('h3', null, 'DEGIRO (CSV)'), degiroSteps(), h('h3', null, 'Auréus (PDF)'), aureusSteps()]
+const steps = () => [h('h3', null, 'DEGIRO (CSV)'), degiroSteps(), h('h3', null, 'Saxo (Excel)'), saxoSteps(), h('h3', null, 'Auréus (PDF)'), aureusSteps()]
 
 /** Per aanbieder een eigen kaart; wat je nog niet hebt staat bovenaan. */
 const PROVIDERS = [
   { kind: 'degiro', what: 'Kies je DEGIRO-bestand (CSV)', accept: '.csv,text/csv,text/comma-separated-values,application/vnd.ms-excel', steps: degiroSteps },
+  { kind: 'saxo', what: 'Kies je Saxo-bestand (Excel)', accept: '.xlsx,' + XLSX, steps: saxoSteps },
   { kind: 'aureus', what: 'Kies je Auréus-rapport (PDF)', accept: '.pdf,application/pdf', steps: aureusSteps },
 ]
-const missing = app => PROVIDERS.filter(p => !app.data.sources.some(s => s.kind === p.kind))
+const missing = app => PROVIDERS.filter(p => !app.data.sources.some(s => providerOf(s) === p.kind))
 
 /** Op het overzicht: laat zien dat een andere aanbieder erbij kan. */
-export const addAccountCard = app => app.demo ? null : missing(app).map(p => card(`Heb je ook ${KIND_NAMES[p.kind]}?`,
-  h('p', null, p.kind === 'aureus'
-    ? 'Voeg je PDF-rapport van Auréus toe. Dan zie je al je beleggingen samen in één totaal.'
-    : 'Voeg je Rekeningoverzicht van DEGIRO toe. Dan zie je al je beleggingen samen in één totaal.'),
-  button(`${KIND_NAMES[p.kind]} toevoegen`, () => app.go('import'))))
+export const addAccountCard = app => app.demo || !missing(app).length ? null : card('Heb je ook ergens anders beleggingen?',
+  h('p', null, 'Voeg het bestand van een andere aanbieder toe. Dan zie je al je beleggingen samen in één totaal.'),
+  h('div', { class: 'row' }, missing(app).map(p => button(`${KIND_NAMES[p.kind]} toevoegen`, () => { app.ui.wanted = p.kind; app.go('import') }))))
 
 /** Er zijn al banksaldo's, maar nog geen beleggingen. */
-export const firstFile = app => [card('Voeg je beleggingen toe', h('p', null, 'Lees een bestand van DEGIRO of Auréus in om dit te zien.'),
+export const firstFile = app => [card('Voeg je beleggingen toe', h('p', null, 'Lees een bestand van DEGIRO, Saxo of Auréus in om dit te zien.'),
   button('Bestanden inlezen', () => app.go('import'), 'primary'))]
 
 export function welcome(app) {
   return [
     h('p', { class: 'brand' }, h('img', { src: 'icons/icon-192.png', alt: '', width: 56, height: 56 }), 'Vermogensbeheer'),
     h('h1', null, 'Je beleggingen in één overzicht'),
-    h('p', null, 'Kies je bestanden van DEGIRO en Auréus. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
+    h('p', null, 'Kies je bestanden van DEGIRO, Saxo of Auréus. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
     h('p', { class: 'promise' }, 'Je bestanden blijven op dit apparaat. Niemand anders kan ze zien, ook de maker niet.'),
     h('p', { class: 'hint' }, 'Alleen als je later zelf automatische koersen aanzet, vraagt de app koersen op bij koersdiensten (zonder aantallen of bedragen). Wie dit apparaat kan ontgrendelen, kan je gegevens bekijken. De hostingpartij ziet dat de pagina bezocht wordt, niet je gegevens.'),
     installHint(app),
@@ -80,7 +88,7 @@ async function read(app, files) {
       const parsed = await readFile(new Uint8Array(await file.arrayBuffer()), new Date().toISOString())
       app.ui.pending.push({ ...parsed, key: ++n, file: file.name, target: null, label: '' })
     } catch (e) {
-      const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Kies het Rekeningoverzicht van DEGIRO (CSV) of de rapportage van Auréus (PDF).'
+      const text = e instanceof ImportError ? e.message : 'Dit bestand kon niet worden gelezen. Kies het Rekeningoverzicht van DEGIRO (CSV), de transacties van Saxo (Excel) of de rapportage van Auréus (PDF).'
       failed.push(`${file.name}: ${text}`)
     }
   }
@@ -96,7 +104,7 @@ const drop = (app, p) => { app.ui.pending = app.ui.pending.filter(x => x !== p) 
 
 async function keep(app, p) {
   const target = targetOf(app, p), old = app.data.sources.find(s => s.id === target)
-  if (p.kind === 'degiro' && old) {
+  if (p.kind !== 'aureus' && old) {
     const reasons = lessCoverage(old.import, p.data)
     if (reasons.length && !confirm(`${reasons.join(' ')}\nWeet je zeker dat je je oude gegevens wilt vervangen?`)) return
   }
@@ -112,6 +120,7 @@ async function keep(app, p) {
       : 'Je browser mag de gegevens opruimen, bijvoorbeeld bij weinig ruimte. Maak daarom een back-up.'
   }
   app.autoQuotes?.()
+  app.ui.wanted = null
   if (!app.ui.pending.length) return app.go('overview')
   app.say('import', 'Bewaard. Controleer het volgende bestand.')
 }
@@ -123,6 +132,7 @@ function degiroFacts(app, p) {
     h('li', null, `${count('BUY') + count('SELL')} aankopen en verkopen`),
     h('li', null, `${count('DIVIDEND')} keer dividend`),
     h('li', null, `${heldPositions({ sources: [{ kind: 'degiro', import: p.data }] }, app.today()).length} fondsen of aandelen in bezit`),
+    p.cash != null && h('li', null, `Geld op de rekening volgens dit bestand: ${app.money(p.cash)}. Dit telt niet mee bij je beleggingen; voeg het toe bij Banksaldo\u2019s als je het wilt meetellen.`),
   ]
 }
 
@@ -137,14 +147,14 @@ function aureusFacts(app, p) {
 }
 
 function preview(app, p) {
-  const same = app.data.sources.filter(s => s.kind === p.kind), target = targetOf(app, p)
+  const same = app.data.sources.filter(s => providerOf(s) === p.kind), target = targetOf(app, p)
   const old = same.find(s => s.id === target)
-  const reasons = p.kind === 'degiro' && old ? lessCoverage(old.import, p.data) : []
+  const reasons = p.kind !== 'aureus' && old ? lessCoverage(old.import, p.data) : []
   const conflict = p.kind === 'aureus' && old ? mergeAureus(old, { ...p.data, id: old.id, name: old.name }).error : null
-  const issues = p.kind === 'degiro' ? issueSummary(p.data.issues) : p.data.issues.map(i => ({ serious: i.severity === 'blokkerend', text: i.message, count: 1, details: [] }))
+  const issues = p.kind !== 'aureus' ? issueSummary(p.data.issues) : p.data.issues.map(i => ({ serious: i.severity === 'blokkerend', text: i.message, count: 1, details: [] }))
   const id = `import-${p.key}`
   return card(`${KIND_NAMES[p.kind]}: ${p.file}`,
-    h('ul', { class: 'facts' }, p.kind === 'degiro' ? degiroFacts(app, p) : aureusFacts(app, p)),
+    h('ul', { class: 'facts' }, p.kind !== 'aureus' ? degiroFacts(app, p) : aureusFacts(app, p)),
     issues.length ? [h('h3', null, 'Let op'), h('ul', null, issues.map(i => h('li', { class: i.serious ? 'bad' : '' },
       `${i.text}${i.details.length ? ` (${i.count}×)` : ''}`, i.details.length > 0 && h('details', null, h('summary', null, 'Details'), i.details.map(d => h('p', { class: 'hint' }, d))))))] : h('p', null, 'Alles is goed gelezen.'),
     issues.some(i => i.serious) && h('p', { class: 'msg bad' }, 'Door de ernstige meldingen kunnen waarde en rendement niet worden berekend.'),
@@ -168,17 +178,17 @@ export function importScreen(app) {
     ondragover: e => { e.preventDefault(); zone.classList.add('over') },
     ondragleave: () => zone.classList.remove('over'),
     ondrop: e => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) read(app, [...e.dataTransfer.files]) },
-  }, filePicker(app, 'import-file', 'Of kies alles tegelijk (CSV en PDF)', ACCEPT, files => read(app, files), true),
+  }, filePicker(app, 'import-file', 'Of kies alles tegelijk (CSV, Excel en PDF)', ACCEPT, files => read(app, files), true),
     h('p', { class: 'hint wide-only' }, 'Of sleep de bestanden hierheen.'))
   const pending = app.ui.pending ?? []
   return [
     h('h1', null, 'Bestanden inlezen'),
     (app.ui.failed ?? []).map(t => h('p', { class: 'msg bad' }, t + (app.data.sources.length ? ' Je oude gegevens zijn niet veranderd.' : ''))),
     pending.length ? pending.map(p => preview(app, p)) : [
-      [...PROVIDERS].sort((a, b) => missing(app).includes(b) - missing(app).includes(a)).map(p => card(KIND_NAMES[p.kind],
+      [...PROVIDERS].sort((a, b) => (b.kind === app.ui.wanted) - (a.kind === app.ui.wanted) || missing(app).includes(b) - missing(app).includes(a)).map(p => card(KIND_NAMES[p.kind],
         p.steps(), filePicker(app, 'import-' + p.kind, p.what, p.accept, files => read(app, files), true))),
       zone],
     message(app, 'import'),
-    button('Terug', () => { app.ui.pending = app.ui.failed = null; app.go('overview') }, 'link'),
+    button('Terug', () => { app.ui.pending = app.ui.failed = app.ui.wanted = null; app.go('overview') }, 'link'),
   ]
 }

@@ -81,7 +81,7 @@ export const app = {
     this.ui.run = 0
     this.ui.editor = this.ui.pending = this.ui.restore = this.ui.backupFile = this.ui.failed = this.ui.quoteResult = null
     this.ui.fetching?.abort.abort()
-    this.ui.spread = null
+    this.ui.spread = this.ui.yearsBack = null
     this.ui.hasKey = undefined
   },
   async startDemo() {

@@ -2,10 +2,11 @@
 import { h, button, card } from '../dom.js'
 import { date, pct, num } from '../format.js'
 import { overview } from '../model.js'
-import { lineChart } from '../chart.js'
+import { axisMoney, lineChart } from '../chart.js'
 import { dayNumber } from '../../engine/positions.js'
 import { comparisonCard } from './compare.js'
 import { combinedOverview, reportedCards } from './accounts.js'
+import { yieldCards } from './yields.js'
 import { addAccountCard, firstFile } from './start.js'
 import { wealthSummary, wealthOffer, wealthChart } from './wealth.js'
 
@@ -25,7 +26,7 @@ function fix(app, o) {
 const stat = (label, value, note) => h('div', { class: 'stat' }, h('dt', null, label), h('dd', null, value), note && h('p', { class: 'hint' }, note))
 
 export function overviewScreen(app) {
-  if (!app.data.sources.length) return [h('h1', null, 'Overzicht'), wealthSummary(app), firstFile(app)]
+  if (!app.data.sources.length) return [h('h1', null, 'Overzicht'), wealthSummary(app), yieldCards(app), firstFile(app)]
   const o = overview(app.data, app.today())
   if (o.combined) return combinedOverview(app, o)
   const money = x => x == null ? UNKNOWN : app.money(x)
@@ -42,6 +43,7 @@ export function overviewScreen(app) {
         : 'De rente die een spaarrekening had moeten geven om met dezelfde stortingen op hetzelfde uit te komen.'),
       h('p', null, o.value == null || o.stale ? `Waarde: ${UNKNOWN}` : `Waarde ${app.money(o.value)} op ${date(o.asOf)}`)),
     fix(app, o),
+    yieldCards(app),
     h('dl', { class: 'stats' },
       stat('Winst of verlies', money(o.result), 'Na alle kosten, met dividend'),
       stat('Zelf ingelegd', money(o.deposits), 'Aankopen min wat je terugkreeg'),
@@ -66,11 +68,12 @@ export function historyScreen(app) {
   const hidden = app.state.meta.hide
   const chart = lineChart({
     label: 'Grafiek van de waarde en je inleg in de tijd. De cijfers staan in de tabel hieronder.',
-    yText: hidden ? null : v => '€ ' + num(Math.round(v)),
+    yText: hidden ? null : axisMoney, valueText: v => app.money(v),
+    extra: ([paid, value]) => paid == null || value == null || hidden ? null : ['Verschil', `${value >= paid ? '+ ' : '− '}${app.money(Math.abs(value - paid))}`],
     xText: d => date(new Date(d * 864e5).toISOString().slice(0, 10)),
     series: [
-      { klasse: 'deposit', points: rows.map(r => [dayNumber(r[0]), r[3], false]) },
-      { klasse: 'value', points: rows.map(r => [dayNumber(r[0]), r[1], !r[4]]) },
+      { klasse: 'deposit', name: 'Inleg', points: rows.map(r => [dayNumber(r[0]), r[3], false]) },
+      { klasse: 'value', name: 'Waarde', points: rows.map(r => [dayNumber(r[0]), r[1], !r[4]]) },
     ],
   })
   const estimated = rows.some(r => r[1] != null && !r[4])
@@ -80,7 +83,7 @@ export function historyScreen(app) {
     wealthChart(app, { link: true }),
     card(app.data.bank?.length ? 'Beleggingen: waarde en inleg' : 'Waarde en inleg',
       chart ?? h('p', null, 'Er zijn nog te weinig gegevens voor een grafiek.'),
-      h('p', { class: 'legend' }, h('span', { class: 'key value' }), 'Waarde ', h('span', { class: 'key deposit' }), 'Inleg'),
+      chart && h('p', { class: 'hint' }, 'Raak de grafiek aan of ga eroverheen om een datum af te lezen.'),
       estimated && h('p', { class: 'hint' }, 'Gestippeld = schatting met oudere koersen.'),
       o.combined && h('p', { class: 'hint' }, 'Alle rekeningen samen, op datums waarop van elke rekening de waarde bekend is (einde van een maand of jaar).'
         + (o.combined.limited ? ' Stortingen zonder datum staan in de grafiek aan het einde van hun periode.' : '')),

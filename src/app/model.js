@@ -3,9 +3,9 @@ import { build } from '../engine/snapshot.js'
 import { compare, priceSeries, shadowValue, BENCHMARK_LABEL } from '../engine/benchmark.js'
 import { defaultForecast } from './projection.js'
 import { computePositions, priceBook, lastPrice, priceInEur, dayNumber, MAX_AGE_DAYS } from '../engine/positions.js'
-import { flowsFromActivities, net, xirr } from '../engine/returns.js'
+import { flowsFromActivities, net, xirr, volatility, DAYS_PER_YEAR } from '../engine/returns.js'
 import { nextPurchase } from '../engine/allocation.js'
-import { combine, degiroAccount, aureusAccount, aureusSummary, aureusFlows, isBlocked, REPORT_FRESH_DAYS } from '../engine/portfolio.js'
+import { combine, monthlyPortfolio, degiroAccount, aureusAccount, aureusSummary, aureusFlows, isBlocked, REPORT_FRESH_DAYS } from '../engine/portfolio.js'
 import { exposures, normalise } from '../engine/companies.js'
 import { addFile, CASH_NAME } from './accounts.js'
 import { mergePrices, SOURCE } from '../prices/update.js'
@@ -68,15 +68,17 @@ export function priceProblems(data) {
 function findProblems(data) {
   const trades = new Map()
   for (const a of activities(data)) {
-    if ((a.type !== 'BUY' && a.type !== 'SELL') || !(a.quantity > 0)) continue
+    // een splitsing is geen handelsprijs; een overgeboekt stuk wel (oorspronkelijke aankoop)
+    if ((a.type !== 'BUY' && a.type !== 'SELL') || !(a.quantity > 0) || String(a.orderId).startsWith('split:')) continue
     if (!trades.has(a.isin)) trades.set(a.isin, [])
     trades.get(a.isin).push([dayNumber(a.date), a.valueInBaseCurrency / a.quantity])
   }
+  const between = (isin, x, y) => data.quotes.splits.some(s => s.isin === isin && dayNumber(s.date) > Math.min(x, y) && dayNumber(s.date) <= Math.max(x, y))
   const wrong = new Set()
   for (const p of data.prices) {
     if (p.source !== SOURCE || wrong.has(p.isin)) continue
     const eur = priceInEur(p), day = dayNumber(p.date)
-    if (trades.get(p.isin)?.some(([d, unit]) => Math.abs(d - day) <= NEAR_DAYS && unit > 0 && Math.abs(eur / unit - 1) > MAX_DEVIATION)) wrong.add(p.isin)
+    if (trades.get(p.isin)?.some(([d, unit]) => Math.abs(d - day) <= NEAR_DAYS && unit > 0 && !between(p.isin, d, day) && Math.abs(eur / unit - 1) > MAX_DEVIATION)) wrong.add(p.isin)
   }
   const splits = []
   for (const s of data.quotes.splits) {
@@ -111,6 +113,16 @@ export function fundNames(data) {
   for (const p of managedPositions(data)) names.set(p.isin, several ? `${p.name} (${p.account})` : p.name)
   return names
 }
+/** Bij welke aanbieder(s) een fonds staat: Map(isin -> 'DEGIRO' of 'DEGIRO en Saxo'). */
+export function brokersOf(data) {
+  const out = new Map()
+  for (const s of degiroSources(data)) for (const a of s.import.activities) if (a.isin) out.set(a.isin, (out.get(a.isin) ?? new Set()).add(brokerName(s)))
+  return new Map([...out].map(([isin, set]) => [isin, [...set].join(' en ')]))
+}
+export const brokerName = s => s.broker === 'saxo' ? 'Saxo' : 'DEGIRO'
+/** Namen van de aanbieders met transacties, bijvoorbeeld 'DEGIRO en Saxo'. */
+export const brokerNames = data => [...new Set(degiroSources(data).map(brokerName))].join(' en ')
+
 /** DEGIRO-posities van alle rekeningen; dezelfde ISIN telt op. Elke rekening rekent apart met zijn eigen kostprijs. */
 export function heldPositions(data, today) {
   const out = new Map()
@@ -193,18 +205,50 @@ function comparison(data, asOf, history) {
 }
 const year = d => Number(d.slice(0, 4))
 
+/** Zoveel volledige maanden zijn minstens nodig om een schommeling te schatten. */
+const MIN_MONTHS = 6
+/** Schommeling uit de maandrendementen van alle rekeningen samen, als er geen strengere schatting is. */
+function estimatedVol(data, today) {
+  const months = monthlyPortfolio(combined(data, today).accounts, today).slice(-60)
+  const vol = volatility(months, 60, 36, MIN_MONTHS)
+  return vol.sigma === null ? null : { ...vol, partial: months.filter(m => m.partial).length }
+}
+
+/** Rendement op de inleg per jaar. Tussen een half en een heel jaar omgerekend (short), korter is te weinig. */
+function yearlyRate(returns, from, to) {
+  if (returns.kind === 'jaar') return { mwr: returns.value * 100, short: false }
+  const days = returns.kind === 'periode' && from && to ? dayNumber(to) - dayNumber(from) : 0
+  return days >= 180 ? { mwr: ((1 + returns.value) ** (DAYS_PER_YEAR / days) - 1) * 100, short: true } : { mwr: null, short: false }
+}
+/** Alleen Auréus: het rendement uit het rapport zelf, per jaar, over de jaren waarin de rekening al liep. */
+function reportedRate(data) {
+  const src = data.sources.length === 1 ? aureusSources(data)[0] : null
+  if (!src || isBlocked(src)) return null
+  const rows = []
+  for (const y of [...src.years].reverse()) {
+    if (!(y.begin > 0) || y.twr == null || (rows.length && rows.at(-1).year !== y.year + 1)) break
+    rows.push(y)
+  }
+  if (!rows.length) return null
+  const last = `${rows[0].year}-12-31`, end = rows[0].asOf < last ? rows[0].asOf : last
+  const days = dayNumber(end) - dayNumber(`${rows.at(-1).year - 1}-12-31`)
+  return days < 365 ? null : (rows.reduce((t, y) => t * (1 + y.twr), 1) ** (DAYS_PER_YEAR / days) - 1) * 100
+}
+
 /** Basis voor de projectie: historisch rendement, schommeling en dividendrendement op de laatste waarderingsdag. */
 export function history(data, today) {
-  const none = { asOf: null, value: null, mwr: null, mwr5: null, twr: null, vol: null, dividendYield: 0 }
+  const none = { asOf: null, value: null, mwr: null, mwr5: null, twr: null, vol: null, short: false, dividendYield: 0 }
   if (!isSingle(data)) {
     const o = overview(data, today), c = o.combined
     if (!c.end) return none
     const from = new Date(Date.UTC(year(today) - 1, Number(today.slice(5, 7)) - 1, 1)).toISOString().slice(0, 10)
     const paid = activities(data).filter(a => a.type === 'DIVIDEND' && a.date > from && a.date <= today).reduce((t, a) => t + a.valueInBaseCurrency, 0)
+    const rate = yearlyRate(c.returns, c.from ?? c.flows[0]?.[0], c.end), twr = reportedRate(data)
     return {
-      ...none, asOf: c.end, value: o.value,
-      mwr: c.returns.kind === 'jaar' ? c.returns.value * 100 : null,
+      ...none, asOf: c.end, value: o.value, twr,
+      ...(rate.short && twr !== null ? {} : rate),
       mwr5: c.periods['5y']?.own == null ? null : c.periods['5y'].own * 100,
+      vol: estimatedVol(data, today),
       dividendYield: o.value ? Math.round(paid / o.value * 1000) / 10 : 0,
     }
   }
@@ -216,10 +260,11 @@ export function history(data, today) {
   const value = s.chart.find(r => r[0] === asOf)?.[1] ?? null
   const from = new Date(Date.UTC(year(asOf), Number(asOf.slice(5, 7)) - 12, 1)).toISOString().slice(0, 7)
   const paid = s.dividends.months.filter(m => m[0] >= from).reduce((a, m) => a + m[1], 0)
+  const o = singleOverview(data, today, () => null), rate = yearlyRate(o.returns, o.first, asOf)
   return {
-    asOf, value,
-    mwr: percent(s.mwr.periods.max?.value), mwr5: percent(s.mwr.periods['5y']?.value), twr: percent(s.twr.periods.annualised?.value),
-    vol: s.twr.vol, dividendYield: value ? Math.round(paid / value * 1000) / 10 : 0,
+    asOf, value, short: rate.short,
+    mwr: percent(s.mwr.periods.max?.value) ?? rate.mwr, mwr5: percent(s.mwr.periods['5y']?.value), twr: percent(s.twr.periods.annualised?.value),
+    vol: s.twr.vol.sigma == null ? estimatedVol(data, today) : s.twr.vol, dividendYield: value ? Math.round(paid / value * 1000) / 10 : 0,
   }
 }
 
@@ -333,11 +378,12 @@ function combinedOverview(data, today, benchmarkSeries) {
 
   // posities van alle rekeningen
   const book = priceBook(activities(data), usablePrices(data))
+  const brokers = brokersOf(data)
   const own = heldPositions(data, today).map(p => {
     const price = lastPrice(book, p.isin, today)
     return {
       key: p.isin, name: p.name, quantity: p.quantity, value: price?.fresh ? p.quantity * price.price : null,
-      last_price: price?.price ?? null, price_date: price?.date ?? null, account: 'DEGIRO', blocked: false,
+      last_price: price?.price ?? null, price_date: price?.date ?? null, account: brokers.get(p.isin) ?? 'DEGIRO', blocked: false,
     }
   })
   const managed = aureusSources(data).flatMap(s => {
@@ -517,6 +563,10 @@ export function needsBackupReminder({ data, meta }, now = Date.now()) {
 const ISSUE_TEXT = {
   corporate_action: 'Er is iets met een aandeel of fonds gebeurd (bijvoorbeeld splitsing of fusie) dat deze app niet kan verwerken.',
   onbekend: 'Een regel wordt niet herkend.',
+  overgeboekt: 'Stukken zijn zonder betaling bijgeschreven, dus overgeboekt vanaf een andere rekening. De app rekent met de oorspronkelijke aankoopdatum en -prijs. Dividend van vóór de overboeking ontbreekt. Lees niet ook de oude rekening in, anders tellen ze dubbel.',
+  uitgeboekt: 'Stukken zijn zonder verkoop afgeschreven. De app rekent met de waarde die in het bestand staat.',
+  koers_benaderd: 'Van overgeboekte stukken in vreemde valuta is de wisselkoers benaderd.',
+  geen_koers: 'Van overgeboekte stukken in vreemde valuta is de waarde in euro niet bekend.',
   te_weinig_stukken: 'Er is meer verkocht dan gekocht. Het bestand begint waarschijnlijk niet bij je eerste storting.',
   niet_omgerekend: 'Een dividend in vreemde valuta kon niet naar euro worden omgerekend en telt niet mee.',
   valutaregel: 'Een valutawissel hoort nergens bij en is overgeslagen.',

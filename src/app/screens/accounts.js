@@ -2,7 +2,8 @@
 import { h, button, card } from '../dom.js'
 import { date, pct, num, parseAmount, isDate, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { aureusSources, reportedFlows } from '../model.js'
+import { aureusSources, brokerNames, reportedFlows } from '../model.js'
+import { yieldCards } from './yields.js'
 import { addAccountCard } from './start.js'
 import { wealthSummary, wealthOffer } from './wealth.js'
 import { MONTHS, checkDates } from '../../engine/portfolio.js'
@@ -37,6 +38,7 @@ export function combinedOverview(app, o) {
     open.length > 0 && card('Datums van stortingen',
       h('p', null, `Van ${open.length} ${open.length === 1 ? 'storting of opname' : 'stortingen of opnames'} bij Auréus staat alleen het jaartotaal in het rapport. Met de datum kan de app je rendement vanaf het begin uitrekenen.`),
       button('Datums invullen', () => app.go('dates'), 'primary')),
+    yieldCards(app),
     card('Per rekening',
       h('ul', { class: 'positions' }, c.parts.map(p => h('li', null,
         h('div', null, h('strong', null, p.name), h('p', { class: 'hint' },
@@ -44,13 +46,13 @@ export function combinedOverview(app, o) {
             : p.value == null ? 'Geen actuele waarde'
               : `Waarde op ${date(p.asOf)}${p.old ? ' · verouderd, telt niet mee in het totaal' : ''}`)),
         h('div', { class: 'right' }, h('strong', null, money(p.value)), h('p', { class: 'hint' }, `resultaat ${money(p.result)}`))))),
-      hasAureus && hasDegiro && h('p', { class: 'hint' }, 'Bij Auréus telt het geld op de rekening mee, bij DEGIRO niet.'),
+      hasAureus && hasDegiro && h('p', { class: 'hint' }, `Bij Auréus telt het geld op de rekening mee, bij ${brokerNames(app.data)} niet.`),
       c.parts.some(p => p.kind === 'degiro' && !p.current) && h('div', { class: 'row' },
         button('Koersen ophalen', () => app.go('quotes')), button('Waarden bijwerken', () => app.go('update')))),
     h('dl', { class: 'stats' },
       stat('Winst of verlies', money(t.result), without ? `Na kosten, ${without}` : 'Na alle kosten, met dividend'),
       stat('Zelf ingelegd', money(o.deposits), 'Stortingen min opnames'),
-      hasDegiro && stat('Dividend bij DEGIRO', money(o.dividend), hasAureus ? 'Bij Auréus zit het in het resultaat' : 'Na dividendbelasting'),
+      hasDegiro && stat(`Dividend bij ${brokerNames(app.data)}`, money(o.dividend), hasAureus ? 'Bij Auréus zit het in het resultaat' : 'Na dividendbelasting'),
       stat('Kosten betaald', money(o.costs), hasAureus ? 'De kosten van Auréus zitten al in het resultaat' : null)),
     card('Wat je hebt',
       h('ul', { class: 'positions' }, o.positions.map(p => h('li', null,

@@ -85,8 +85,12 @@ const aureus = obj({
   regions: list(share, 50), sectors: list(share, 50), index: word, currencies: list(currency, 40), benchmarks: list(course, 40),
   issues: list(obj({ severity: oneOf('blokkerend', 'waarschuwing'), code: str(40), message: str() }), 200),
   flows: list(dated, 1000),
+  // ontbreekt in gegevens van vóór 0.11.0
+  results: v => v === undefined ? undefined : list(obj({ year, name, from: date, asOf: date, begin: num, result: num, income: num, end: num }), LIMITS.positions * 20)(v),
 })
-const degiro = obj({ id: str(60), kind: oneOf('degiro'), name: str(40), import: imported })
+const transactions = { id: str(60), kind: oneOf('degiro'), name: str(40), import: imported }
+const withBroker = obj({ ...transactions, broker: oneOf('saxo') }), withoutBroker = obj(transactions)
+const degiro = v => plain(v) && Object.hasOwn(v, 'broker') ? withBroker(v) : withoutBroker(v)
 const source = v => plain(v) && v.kind === 'aureus' ? aureus(v) : degiro(v)
 
 const price = v => plain(v) && Object.hasOwn(v, 'source')
@@ -94,7 +98,8 @@ const price = v => plain(v) && Object.hasOwn(v, 'source')
   : obj({ isin: str(), date, price: positive })(v)
 
 const balances = list(obj({ date, value: range(-BANK_LIMITS.value, BANK_LIMITS.value) }), BANK_LIMITS.balances)
-const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), rate: v => optional(range(0, BANK_LIMITS.rate))(v ?? null), balances: v => v?.length ? balances(v) : fail() })
+const interest = v => { const l = list(obj({ year, amount: range(0, BANK_LIMITS.value) }), 100)(v); return new Set(l.map(i => i.year)).size === l.length ? l : fail() }
+const bank = obj({ id: str(60), name: str(40), type: oneOf(...Object.keys(BANK_TYPES)), rate: v => optional(range(0, BANK_LIMITS.rate))(v ?? null), interest: v => v === undefined ? [] : interest(v), balances: v => v?.length ? balances(v) : fail() })
 
 const weights = kinds => v => {
   const clean = map(oneOf(...kinds.map(k => k.id), NONE.id), range(0, 100), 20)(v)

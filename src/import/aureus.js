@@ -83,7 +83,7 @@ function checkHistory(months, years, issue) {
 // ---- portefeuilleoverzicht (hoofdoverzicht en per fonds) ----
 const COLUMNS = ['quantity', 'currency', 'beginPrice', 'beginValue', 'priceResult', 'income', 'resultPct', 'price', 'value', 'weight']
 
-function holdings(pages, where, issue) {
+function holdings(pages, where, issue, main = false) {
   const lines = [], stack = []
   let columns = null, total = null
   const rounding = (a, b, n) => Math.abs(a - b) <= 0.5 * (n + 1) + 1e-9
@@ -125,6 +125,7 @@ function holdings(pages, where, issue) {
         lines.push({
           name: label, category, sub: stack.length > 1 ? stack.at(-1).name : null, group: stack.length > 1 ? stack[1].name : null,
           quantity, currency, price, value, weight: percent(v.weight), cash,
+          ...(main && !cash ? { begin: number(v.beginValue), gain: number(v.priceResult), income: number(v.income) } : {}),
         })
       }
     }
@@ -250,7 +251,7 @@ export async function importAureus(bytes) {
     .filter(Boolean).sort((a, b) => a.n - b.n)[0]?.t ?? null
 
   const overview = section('Portefeuilleoverzicht', 'Het portefeuilleoverzicht')
-  const main = overview ? holdings(overview, 'het portefeuilleoverzicht', issue) : { lines: [], total: null }
+  const main = overview ? holdings(overview, 'het portefeuilleoverzicht', issue, true) : { lines: [], total: null }
   if (!months.length && !main.lines.length) throw new ImportError('onleesbaar', `In dit Auréus-bestand zijn geen standen gevonden. ${HINT}`)
 
   const funds = []

@@ -65,7 +65,7 @@ export function updateScreen(app) {
     h('div', { class: 'row' }, button('Koersen automatisch ophalen', () => app.go('quotes'))),
     aureusSources(app.data).length > 0 && h('p', { class: 'hint' }, 'Auréus werk je bij door een nieuwer rapport in te lezen.'),
     card('Totale waarde',
-      h('p', null, 'Snelste manier. Neem in DEGIRO de waarde van al je beleggingen samen, zonder het geld op je rekening. Hiermee zie je je rendement.'),
+      h('p', null, 'Snelste manier. Neem bij DEGIRO of Saxo de waarde van al je beleggingen samen, zonder het geld op je rekening. Hiermee zie je je rendement.'),
       form(() => saveTotal(app),
         several && h('div', { class: 'field' }, h('label', { for: 'total-source' }, 'Rekening'),
           h('select', { id: 'total-source', value: source.id, onchange: e => { app.ui.drafts['total.source'] = e.target.value } },

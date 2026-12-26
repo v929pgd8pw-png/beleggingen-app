@@ -3,6 +3,7 @@
  * node scripts/browsertest.mjs [map-voor-schermafbeeldingen]    (BROWSER=pad voor een andere browser)
  * Gebruikt een tijdelijk profiel en alleen verzonnen gegevens; stopt alleen wat hij zelf start.
  */
+import { saxoReport } from '../tests/fixtures/saxo.mjs'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -195,6 +196,8 @@ function recentReport() {
 }
 const pdfFile = path.join(tmp, 'verzonnen-rapport.pdf')
 writeFileSync(pdfFile, recentReport())
+const xlsxFile = path.join(tmp, 'verzonnen-saxo.xlsx')
+writeFileSync(xlsxFile, saxoReport({ year: 2024 }))
 const newFund = 'XFDEMONIEU0' + isinCheckDigit('XFDEMONIEU0')
 
 try {
@@ -223,7 +226,7 @@ try {
   // elke lijn loopt van het eerste tot het laatste bekende moment
   for (const k of ['value', 'deposit']) assert.ok(await js(`(() => {
     const xs = [...document.querySelectorAll('.chart .line.${k}')].flatMap(p => [...p.getAttribute('d').matchAll(/[ML]([\\d.]+)/g)].map(m => +m[1]))
-    return Math.min(...xs) < 101 && Math.max(...xs) > 631
+    return Math.min(...xs) < 131 && Math.max(...xs) > 601
   })()`), `lijn ${k} dekt de hele periode`)
   await widths('vermogen-in-de-tijd')
   await click('Naar overzicht')
@@ -233,10 +236,26 @@ try {
   await see('Peildatum per rekening verschilt')
   await see('Totaal vermogen')
   await see('Spaargeld (')
+  await see('Rendement per bron')
+  await see('Rendement per positie')
+  assert.ok(await js(`document.querySelectorAll('#yields .yields tbody').length >= 6 && !/NaN|undefined|null/.test(document.querySelector('#yields').innerText)`), 'rendementstabellen')
+  const shownYears = await js(`document.querySelector('.yields thead').innerText`)
+  await js(`document.getElementById('bron-older').click()`)
+  await until(`document.querySelector('.yields thead').innerText !== ${q(shownYears)}`, 'oudere jaren')
+  await js(`document.getElementById('bron-newer').click()`)
+  await until(`document.querySelector('.yields thead').innerText === ${q(shownYears)}`, 'nieuwere jaren')
   await widths('voorbeeld-overzicht')
   for (const [tab, expect] of [['Historie', 'Dividend per jaar'], ['Spreiding', 'Grootste regio'], ['Volgende aankoop', 'Volgende aankoop volgens jouw verdeling'], ['Projectie', 'Een rekenvoorbeeld'], ['Meer', 'Privacy']]) {
     await click(tab)
     await see(expect)
+    if (tab === 'Historie') {
+      const box = `[...document.querySelectorAll('.chart-box')].at(1)`
+      assert.ok(await js(`${box}.querySelectorAll('text.y').length >= 5 && ${box}.querySelectorAll('text.x').length >= 3`), 'genoeg aswaarden')
+      const before = await js(`${box}.querySelector('.readout').innerText`)
+      await js(`(() => { const s = ${box}.querySelector('svg'), r = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.left + r.width / 2, clientY: r.top + 20, bubbles: true })) })()`)
+      const after = await js(`${box}.querySelector('.readout').innerText`)
+      assert.ok(before !== after && /Waarde.*€/s.test(after) && /Inleg/.test(after), 'aflezen door aanraken')
+    }
     await widths('voorbeeld-' + tab.replace(' ', '-'))
   }
   await click('Spreiding')
@@ -305,9 +324,17 @@ try {
   await see('€ 414.000') // 1.000 beleggen en 150 sparen per maand
   await commit('Inleg per maand sparen', '200')
   await see('€ 432.000')
-  await commit('Spaarrente per jaar', '2')
+  await slide('f-pro-saverate', '2')
   await see('Spaargeld: 2,00% rente.')
   await see('waarvan rente')
+  await see('Wat doet een andere spaarrente?')
+  assert.ok(await js(`/2,00% in plaats van/.test(document.querySelector('#pro-effect').innerText) && document.querySelectorAll('#pro-saverates tbody tr').length === 5`), 'effect van de spaarrente')
+  await js(`document.getElementById('save-3').click()`)
+  await see('Spaargeld: 3,00% rente.')
+  await js(`document.getElementById('save-own').click()`)
+  await until(`document.getElementById('save-own').getAttribute('aria-pressed') === 'true'`, 'eigen spaarrente')
+  await slide('f-pro-saverate', '2')
+  await see('Spaargeld: 2,00% rente.')
   await widths('projectie-sparen')
   await js('document.getElementById("pro-savings").click()')
   await see('Basisscenario na 30 jaar')
@@ -336,6 +363,11 @@ try {
   await click('Schommeling (volatiliteit)')
   await slide('f-pro-sigma', '25')
   await see('25,00%')
+  await see('Je gebruikt nu een eigen aanname')
+  await click('Gebruik mijn historie')
+  await see('Dit is de standaard')
+  await slide('f-pro-sigma', '25')
+  await see('25,00%')
   await calculated()
   await widths('projectie-mc-open')
   assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
@@ -361,12 +393,20 @@ try {
   const shown = await text()
   assert.ok(!/NaN|undefined|null|Infinity/.test(shown), shown)
   assert.ok(shown.includes('Waarde: nog niet bekend'), 'oude waarde mag niet als stand van nu verschijnen')
-  await see('Heb je ook Auréus?')
+  await see('Heb je ook ergens anders beleggingen?')
+  await see('Saxo toevoegen')
   await widths('aureus-aanbod')
   await click('Auréus toevoegen')
   await see('Kies je Auréus-rapport (PDF)')
   assert.equal(await js(`[...document.querySelectorAll('#app h2')].map(x => x.textContent)[0]`), 'Auréus', 'wat ontbreekt staat bovenaan')
   await widths('aureus-toevoegen')
+  await upload('#import-saxo', xlsxFile)
+  await see('Saxo: verzonnen-saxo.xlsx')
+  await see('3 fondsen of aandelen in bezit')
+  await see('Geld op de rekening volgens dit bestand')
+  await see('overgeboekt vanaf een andere rekening')
+  await widths('twee-saxo')
+  await click('Annuleren')
   await upload('#import-aureus', pdfFile)
   await see('Auréus: verzonnen-rapport.pdf')
   await click('Annuleren')
@@ -408,6 +448,10 @@ try {
     await click('Ouder saldo bewaren')
     await see(`Saldo van ${name} op 1 jan 2020 bewaard.`)
   }
+  await type('Over welk jaar', '2020')
+  await type('Ontvangen rente in dat jaar', '7,50')
+  await click('Rente bewaren')
+  await see('over 2020 bewaard')
   await widths('vermogen-oud-saldo')
   await click('Overzicht')
   await see('Totaal vermogen zonder DEGIRO')

@@ -27,10 +27,9 @@ export function comparisonCard(app, b) {
     b.twr && h('div', { class: 'choice' }, pick('mwr', 'Mijn rendement'), pick('twr', 'Zonder stortingen')),
     lineChart({
       label: 'Cumulatief koersrendement van de benchmark, met dat van jouw beleggingen als dat bekend is. De cijfers staan in de tabel hieronder.',
-      yText: v => Math.round(v * 100) + '%', xText: d => date(new Date(Math.round(d) * 864e5).toISOString().slice(0, 10)),
-      series: [{ klasse: 'deposit', points: series(2) }, { klasse: 'value', points: series(1) }],
+      yText: v => num(Math.round(v * 1000) / 10) + '%', valueText: v => pct(v), xText: d => date(new Date(Math.round(d) * 864e5).toISOString().slice(0, 10)),
+      series: [{ klasse: 'deposit', name: 'VWCE', points: series(2) }, { klasse: 'value', name: 'Jij', points: series(1) }],
     }),
-    h('p', { class: 'legend' }, b.twr && [h('span', { class: 'key value' }), 'Jij '], h('span', { class: 'key deposit' }), 'VWCE'),
     h('p', { class: 'hint' }, byTwr ? 'Zonder stortingen: hoe je beleggingen zelf bewogen, los van wanneer je geld inlegde.' : 'Mijn rendement: rendement op je inleg, dus ook afhankelijk van wanneer je inlegde.'),
     table('Periode', (byTwr ? TWR_ROWS : MWR_ROWS).map(([k, name]) => [name, own.periods[k]?.own, own.periods[k]?.bench])),
     h('h3', null, 'Per kalenderjaar'),

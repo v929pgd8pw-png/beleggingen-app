@@ -2,7 +2,7 @@
 import { h, button, card } from '../dom.js'
 import { date, localDate } from '../format.js'
 import { field, form, submit, message, draft, forget, filePicker } from '../ui.js'
-import { renameSource, removeSource, KIND_NAMES } from '../accounts.js'
+import { renameSource, removeSource, KIND_NAMES, providerOf } from '../accounts.js'
 import { createBackup, readBackup, readHeader, MAX_BACKUP_BYTES, MIN_PASSWORD } from '../../storage/backup.js'
 
 async function makeBackup(app) {
@@ -101,7 +101,7 @@ function accountsCard(app) {
         app.say('name.' + s.id, 'Naam bewaard.')
       }
     },
-      field(app, 'name.' + s.id, `Naam (${KIND_NAMES[s.kind]}${s.account ? `, eindigt op ${s.account}` : ''})`, { fallback: s.name, maxlength: 40 }),
+      field(app, 'name.' + s.id, `Naam (${KIND_NAMES[providerOf(s)]}${s.account ? `, eindigt op ${s.account}` : ''})`, { fallback: s.name, maxlength: 40 }),
       h('div', { class: 'row' }, submit('Bewaar naam'),
         button('Verwijder', () => confirm(`Rekening "${s.name}" verwijderen, met de ingevulde waarden? Dit kan niet ongedaan worden gemaakt.`) && app.save(removeSource(app.data, s.id)), 'danger', { 'aria-label': `Verwijder rekening ${s.name}` })),
       message(app, 'name.' + s.id))),

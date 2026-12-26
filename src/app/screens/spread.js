@@ -91,7 +91,7 @@ function splitCard(app, view) {
   const group = (title, part, kinds) => h('fieldset', null, h('legend', null, title), h('div', { class: 'percents' }, [...kinds, NONE].map(k =>
     field(app, key(part, k.id), k.name, { decimal: true, maxlength: 8, fallback: toInput(saved[edit.isin]?.[part]?.[k.id]) }))))
   return h('div', { id: 'split' }, card('Verdeling per fonds invullen',
-    h('p', null, 'Een DEGIRO-bestand vertelt niet waarin een fonds belegt. Neem de percentages één keer over van de factsheet op de site van de aanbieder.'),
+    h('p', null, 'Een bestand van DEGIRO of Saxo vertelt niet waarin een fonds belegt. Neem de percentages één keer over van de factsheet op de site van de aanbieder.'),
     message(app, 'split'),
     edit ? form(() => saveSplit(app, edit.isin),
       h('h3', null, edit.name),

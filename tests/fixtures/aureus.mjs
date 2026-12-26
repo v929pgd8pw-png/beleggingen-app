@@ -95,7 +95,7 @@ function tablePage(title, asOf, rows, extra = []) {
 
 // kolomnummers: 0 aantal, 1 valuta, 4 koersresultaat, 5 rente, 7 koers, 8 waarde, 9 weging
 const line = p => ['  ' + p.name, p.cash ? { 1: '€', 8: nl(p.value, 0), 9: nl(p.weight, 1) }
-  : { 0: nl(p.quantity, 3), 1: p.currency ?? '€', 4: nl(p.result ?? -12, 0), ...(p.income ? { 5: nl(p.income, 0) } : {}), 7: nl(p.price), 8: nl(p.value, 0), 9: nl(p.weight, 1) }]
+  : { 0: nl(p.quantity, 3), 1: p.currency ?? '€', 2: nl(p.price), 3: nl(p.begin ?? p.value - (p.result ?? -12), 0), 4: nl(p.result ?? -12, 0), ...(p.income ? { 5: nl(p.income, 0) } : {}), 7: nl(p.price), 8: nl(p.value, 0), 9: nl(p.weight, 1) }]
 const subtotal = (name, value) => [`Subtotaal ${name}`, { 4: '-12', 8: nl(value, 0) }]
 const totalRow = value => ['Totale actuele waarde portefeuille', { 8: nl(value, 0), 9: '100,0' }]
 

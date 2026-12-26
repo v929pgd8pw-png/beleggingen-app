@@ -1,9 +1,9 @@
 /** Vermogen: beleggingen en banksaldo's samen. */
 import { h, button, card } from '../dom.js'
-import { date, isDate, num, pct, toInput } from '../format.js'
+import { date, isDate, num, parseAmount, pct, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { BANK_TYPES, addBank, bankAccounts, latestBalance, parseBalance, parseRate, removeBalance, removeBank, setBalances, setRates, wealth, wealthHistory, chartPoints } from '../bank.js'
-import { lineChart } from '../chart.js'
+import { BANK_TYPES, addBank, bankAccounts, latestBalance, parseBalance, parseRate, removeBalance, removeBank, setBalances, setInterest, setRates, wealth, wealthHistory, chartPoints } from '../bank.js'
+import { axisMoney, lineChart } from '../chart.js'
 import { interestOf, savingsInput, savingsPath } from '../savings.js'
 
 /** Totaal met de opbouw; staat op Overzicht en bovenaan Vermogen. */
@@ -75,18 +75,18 @@ export function wealthChart(app, { link = false } = {}) {
   const points = chartPoints(from, 'total', r => !r.exact)
   const chart = lineChart({
     label: 'Grafiek van je totale vermogen tot nu toe. De cijfers staan in de tabel hieronder.',
-    yText: hidden ? null : v => '€ ' + num(Math.round(v)),
+    yText: hidden ? null : axisMoney, valueText: v => app.money(v),
     xText: d => date(new Date(d * 864e5).toISOString().slice(0, 10)),
     series: [
-      ...(hasFile ? [{ klasse: 'deposit', points: chartPoints(from, 'invest') }] : []),
-      { klasse: 'value', points },
+      ...(hasFile ? [{ klasse: 'deposit', name: 'Waarvan beleggingen', points: chartPoints(from, 'invest') }] : []),
+      { klasse: 'value', name: 'Totaal vermogen', points },
     ],
   })
   const perMonth = [...new Map(known.map(r => [r.date.slice(0, 7), r])).values()].reverse()
   return card('Vermogen in de tijd',
     h('p', null, `Sinds ${date(first.date)}: `, h('strong', null, `${hidden ? '' : change >= 0 ? '+ ' : '− '}${app.money(Math.abs(change))}`), ', inclusief wat je zelf hebt ingelegd of opgenomen.'),
     chart,
-    h('p', { class: 'legend' }, h('span', { class: 'item' }, h('span', { class: 'key value' }), 'Totaal vermogen'), hasFile && h('span', { class: 'item' }, h('span', { class: 'key deposit' }), 'Waarvan beleggingen')),
+    h('p', { class: 'hint' }, 'Raak de grafiek aan of ga eroverheen om een datum af te lezen.'),
     points.some(p => p[2] || p[3]) && h('p', { class: 'hint' }, 'Gestippeld = schatting, of een periode waarvan niet alles bekend is. Een saldo telt door tot het volgende dat je invult.'),
     h('details', null, h('summary', null, 'Als tabel'),
       h('table', null,
@@ -107,6 +107,32 @@ async function saveOld(app, accounts) {
     forget(app, 'bank.old.value')
     app.say('bank-old', `Saldo van ${account.name} op ${date(day)} bewaard.`)
   }
+}
+
+async function saveInterest(app, savings) {
+  const account = savings.find(a => a.id === draft(app, 'bank.int.id')) ?? savings[0], year = Number(draft(app, 'bank.int.year')), now = Number(app.today().slice(0, 4))
+  if (!Number.isInteger(year) || year < 1990 || year >= now) return app.say('bank-int', `Kies een afgelopen jaar, tot en met ${now - 1}.`, true)
+  const n = parseAmount(draft(app, 'bank.int.value'))
+  if (n.error) return app.say('bank-int', `Rente: ${n.error}`, true)
+  if (await app.save(setInterest(app.data, account.id, year, n.value))) {
+    forget(app, 'bank.int.value')
+    app.say('bank-int', `Rente van ${account.name} over ${year} bewaard.`)
+  }
+}
+function interestForm(app, accounts) {
+  const savings = accounts.filter(a => a.type === 'spaar')
+  if (!savings.length) return null
+  return [h('h3', null, 'Ontvangen rente per jaar'),
+    h('p', null, 'Neem dit over van het jaaroverzicht van je bank. Samen met een saldo uit die tijd berekent de app je rendement op het overzicht.'),
+    form(() => saveInterest(app, savings),
+      h('div', { class: 'field' }, h('label', { for: 'bank-int-id' }, 'Spaarrekening'),
+        h('select', { id: 'bank-int-id', value: draft(app, 'bank.int.id', savings[0].id), onchange: e => { app.ui.drafts['bank.int.id'] = e.target.value } }, savings.map(a => h('option', { value: a.id }, a.name)))),
+      field(app, 'bank.int.year', 'Over welk jaar', { decimal: true, maxlength: 4 }),
+      field(app, 'bank.int.value', 'Ontvangen rente in dat jaar (euro)', { decimal: true, maxlength: 20 }),
+      submit('Rente bewaren')),
+    message(app, 'bank-int'),
+    savings.some(a => a.interest?.length) && h('ul', { class: 'lines' }, savings.flatMap(a => (a.interest ?? []).map(i => h('li', null, h('span', null, `${a.name}, ${i.year}`), h('strong', null, app.money(i.amount)),
+      button('Wis', () => app.save(setInterest(app.data, a.id, i.year, null)), '', { 'aria-label': `Wis rente van ${a.name} over ${i.year}` })))))]
 }
 
 /** Hoe het spaargeld groeit met rente en maandinleg. */
@@ -151,6 +177,7 @@ export function wealthScreen(app) {
           field(app, 'bank.old.value', 'Saldo op die datum (euro)', { maxlength: 20 }),
           submit('Ouder saldo bewaren')),
         message(app, 'bank-old'),
+        interestForm(app, accounts),
         accounts.map(a => h('div', { class: 'group' },
         h('h3', null, a.name),
         h('ul', { class: 'lines' }, [...a.balances].reverse().map(b => h('li', null, h('span', null, date(b.date)), h('strong', null, app.money(b.value)),
@@ -168,7 +195,7 @@ export function wealthScreen(app) {
         draft(app, 'bank.new.type', 'spaar') === 'spaar' && field(app, 'bank.new.rate', 'Rente per jaar (%, mag leeg)', { decimal: true, maxlength: 8, hint: 'Staat op de site of in de app van je bank.' }),
         submit('Rekening toevoegen')),
       message(app, 'bank-new'),
-      h('p', { class: 'hint' }, 'Geld dat nog bij DEGIRO op je rekening staat, telt niet mee bij je beleggingen. Wil je het meetellen, voeg het dan hier toe. Bij Auréus telt het al mee.')),
+      h('p', { class: 'hint' }, 'Geld dat nog bij DEGIRO of Saxo op je rekening staat, telt niet mee bij je beleggingen. Wil je het meetellen, voeg het dan hier toe. Bij Auréus telt het al mee.')),
     h('p', { class: 'hint' }, 'De app haalt niets op bij je bank. Saldo\u2019s blijven op dit apparaat en tellen niet mee in je rendement of volgende aankoop. In de projectie tellen ze wel mee.'),
     button('Naar overzicht', () => app.go('overview'), 'link'),
   ]

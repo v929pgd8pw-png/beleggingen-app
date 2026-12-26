@@ -45,7 +45,7 @@ test('historie als basis: MWR uit eigen cijfers, niets bij een lege of geblokkee
   const h = model.history(data, TODAY), o = model.overview(data, TODAY)
   assert.ok(Math.abs(h.mwr - o.returns.value * 100) < 1e-9)
   assert.ok(h.dividendYield >= 0 && h.asOf === o.asOf)
-  assert.deepEqual(model.history(model.emptyData(), TODAY), { asOf: null, value: null, mwr: null, mwr5: null, twr: null, vol: null, dividendYield: 0 })
+  assert.deepEqual(model.history(model.emptyData(), TODAY), { asOf: null, value: null, mwr: null, mwr5: null, twr: null, vol: null, short: false, dividendYield: 0 })
   const blocked = { ...data, sources: [{ ...data.sources[0], import: { ...data.sources[0].import, issues: [{ severity: 'blokkerend', code: 'corporate_action' }] } }] }
   assert.equal(model.history(blocked, TODAY).mwr, null)
 })

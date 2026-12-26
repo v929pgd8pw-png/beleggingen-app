@@ -40,7 +40,7 @@ export function addBank(data, { name, type, value, rate = null }, today, newId =
   if (!Object.hasOwn(BANK_TYPES, type)) return { error: 'Kies een soort rekening.' }
   if (list.some(a => a.name.toLowerCase() === label.toLowerCase())) return { error: `Er is al een rekening "${label}". Kies een andere naam of werk die bij.` }
   if (list.length >= BANK_LIMITS.accounts) return { error: `Je kunt hooguit ${BANK_LIMITS.accounts} bankrekeningen bewaren.` }
-  return { data: { ...data, bank: [...list, { id: newId(), name: label, type, rate: type === 'spaar' ? rate : null, balances: [{ date: today, value }] }] } }
+  return { data: { ...data, bank: [...list, { id: newId(), name: label, type, rate: type === 'spaar' ? rate : null, interest: [], balances: [{ date: today, value }] }] } }
 }
 
 /** values: Map van rekening-id naar nieuw saldo. */
@@ -50,6 +50,12 @@ export const setBalances = (data, values, today) => ({
 /** Eén saldo van een eerdere datum weghalen; het laatste saldo van een rekening blijft altijd staan. */
 export const removeBalance = (data, id, date) => ({
   ...data, bank: bankAccounts(data).map(a => a.id === id && a.balances.length > 1 ? { ...a, balances: a.balances.filter(b => b.date !== date) } : a),
+})
+/** Ontvangen rente in een afgelopen jaar; null haalt hem weg. */
+export const setInterest = (data, id, year, amount) => ({
+  ...data, bank: bankAccounts(data).map(a => a.id !== id ? a : {
+    ...a, interest: [...(a.interest ?? []).filter(i => i.year !== year), ...(amount === null ? [] : [{ year, amount }])].sort((x, y) => x.year - y.year),
+  }),
 })
 /** rates: Map van rekening-id naar rente (of null). */
 export const setRates = (data, rates) => ({ ...data, bank: bankAccounts(data).map(a => rates.has(a.id) ? { ...a, rate: rates.get(a.id) } : a) })

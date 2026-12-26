@@ -134,6 +134,33 @@ export function degiroAccount(src, prices, totals = []) {
   }
 }
 
+/**
+ * Maandrendementen over alle rekeningen (gewogen naar inleg, stortingen op hun dag): [{month, value, full, lag_days, partial}].
+ * Een rekening telt in een maand alleen mee als begin en eind bekend zijn; partial = er ontbrak er een.
+ */
+export function monthlyPortfolio(accounts, today) {
+  const list = accounts.filter(a => !a.blocked && a.start <= today), out = []
+  const start = list.map(a => a.start).sort()[0]
+  if (!start) return out
+  for (let from = monthEnd(start.slice(0, 7)); ;) {
+    const next = new Date((dayNumber(from) + 1) * 864e5).toISOString().slice(0, 7), to = monthEnd(next)
+    if (to > today) return out
+    const days = dayNumber(to) - dayNumber(from)
+    let gain = 0, base = 0, partial = false
+    for (const a of list) {
+      if (a.start > to) continue
+      const begin = a.start > from ? 0 : a.valueAt(from), end = a.valueAt(to)
+      if (begin == null || end == null) { partial = true; continue }
+      const flows = a.flows.filter(([d]) => d > from && d <= to)
+      gain += end - begin - sum(flows, f => f[1])
+      base += begin + sum(flows, ([d, f]) => f * (dayNumber(to) - dayNumber(d)) / days)
+    }
+    const value = base > 0 ? gain / base : null
+    if (value !== null && value > -1) out.push({ month: next, value, full: true, lag_days: 0, partial })
+    from = to
+  }
+}
+
 const RANGES = { '1y': 1, '3y': 3, '5y': 5 }
 
 /**

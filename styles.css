@@ -70,8 +70,17 @@ thead th { font-weight: 600; }
 th:first-child { text-align: left; }
 .chart { width: 100%; height: auto; }
 .chart text { fill: var(--muted); font-size: 17px; }
+.chart:not(.tiles) { touch-action: pan-y; }
 @media (max-width: 600px) { .chart text { font-size: 25px; } }
-@media (max-width: 360px) { .chart.large text { font-size: 30px; } }
+@media (max-width: 360px) { .chart text { font-size: 28px; } }
+.chart .grid.up { stroke-opacity: .5; }
+.chart .grid.zero { stroke: var(--muted); }
+.chart .cursor { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.chart .dot { stroke: var(--card); stroke-width: 2.5; fill: var(--accent); }
+.chart .dot.deposit, .chart .dot.gross { fill: var(--second); }
+.readout { display: flex; flex-wrap: wrap; gap: .1rem 1rem; align-content: flex-start; min-height: 4.6em; padding: .5rem .7rem; margin: .5rem 0; border-radius: .6rem; background: var(--soft); }
+.readout .when { flex-basis: 100%; }
+tr.now > * { font-weight: 700; }
 .chart .grid { stroke: var(--line); }
 .chart .line { fill: none; stroke-width: 3; stroke-linecap: round; }
 .chart .value { stroke: var(--accent); }
@@ -95,11 +104,17 @@ th:first-child { text-align: left; }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 .slider { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; font-weight: 600; margin-top: .75rem; }
 .busy { opacity: .55; }
+.yields { table-layout: fixed; margin: .5rem 0; font-size: .95rem; }
+.yields thead th { text-align: right; }
+.yields td { white-space: nowrap; }
+.yields .yield-name th { text-align: left; border-bottom: 0; padding-top: .6rem; font-size: 1rem; }
+.yields .yield-name .hint { display: block; }
+@media (max-width: 360px) { .yields td, .yields thead th { font-size: .8rem; padding-inline: .1rem; } }
 table.compare { overflow-wrap: normal; }
 .has-flows > * { border-bottom: 0; padding-bottom: 0; }
 .flows td { text-align: left; color: var(--muted); padding-top: .1rem; }
 .key { display: inline-block; width: 1.2rem; height: 4px; margin: 0 .35rem .2rem .5rem; background: var(--accent); }
-.key.deposit { background: var(--second); }
+.key.deposit, .key.gross { background: var(--second); }
 .steps { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
 .counter { font-weight: 700; }
 .buy + .buy { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .6rem; }

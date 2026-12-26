@@ -260,7 +260,7 @@ export function subset(units, target, maxSteps = 200000) {
   return null
 }
 
-function checkOversell(activities, issue) {
+export function checkOversell(activities, issue) {
   const held = new Map(), reported = new Set()
   for (const a of activities) {
     if (a.type !== 'BUY' && a.type !== 'SELL') continue

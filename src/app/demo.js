@@ -74,7 +74,7 @@ export function demoAureus(today = localDate()) {
   ]
   return {
     id: 'demo-aureus', kind: 'aureus', name: 'Auréus (voorbeeld)', account: '000', asOf, periodStart: `${last}-01-01`, startMonth: `jan-${last - 3}`, total: value,
-    months, years, costs: [{ year: last, bank: 40, management: round(value * 0.008), interest: 0, asOf }], positions,
+    months, years, results: positions.filter(p => !p.cash).map((p, i) => ({ year: last, name: p.name, from: `${last}-01-01`, asOf, begin: Math.round(p.value * 0.9), result: Math.round(p.value * [0.05, 0.02, -0.01][i]), income: 0, end: p.value })), costs: [{ year: last, bank: 40, management: round(value * 0.008), interest: 0, asOf }], positions,
     contents: [{
       name: MANAGED[0], asOf, total: positions[0].value,
       lines: [company('Voorbeeld Chips NV', 'IT', 0.22), company('Proefpharma SE', 'Gezondheidszorg', 0.18), company('Testbank Groep', 'Financieel', 0.15),
@@ -103,8 +103,8 @@ export function demoState(today = localDate()) {
     [DEMO_FUNDS[2].isin]: { regions: { geen: 100 }, sectors: { geen: 100 } },
   }
   data.bank = [
-    { id: 'demo-spaar', name: 'Spaargeld (voorbeeld)', type: 'spaar', rate: 1.5, balances: [...Array.from({ length: 8 }, (_, i) => ({ date: monthEnd(day(today, i * 5, 1).slice(0, 7)), value: 2500 + 700 * i })), { date: today, value: 8000 }] },
-    { id: 'demo-betaal', name: 'Betaalrekening (voorbeeld)', type: 'betaal', rate: null, balances: [{ date: monthEnd(day(today, 0, 1).slice(0, 7)), value: 1200 }, { date: today, value: 1450.25 }] },
+    { id: 'demo-spaar', name: 'Spaargeld (voorbeeld)', type: 'spaar', rate: 1.5, interest: [1, 2, 3].map(n => ({ year: Number(today.slice(0, 4)) - n, amount: [98.4, 71.25, 40][n - 1] })), balances: [...Array.from({ length: 8 }, (_, i) => ({ date: monthEnd(day(today, i * 5, 1).slice(0, 7)), value: 2500 + 700 * i })), { date: today, value: 8000 }] },
+    { id: 'demo-betaal', name: 'Betaalrekening (voorbeeld)', type: 'betaal', rate: null, interest: [], balances: [{ date: monthEnd(day(today, 0, 1).slice(0, 7)), value: 1200 }, { date: today, value: 1450.25 }] },
   ]
   data.forecast.savePay = 150
   data.invest = { inleg: '500', minOrder: '' }

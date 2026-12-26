@@ -97,10 +97,9 @@ export function demoState(today = localDate()) {
   for (const [date, m] of dates) for (const f of DEMO_FUNDS) data.prices.push({ isin: f.isin, date, price: priceAt(f, m) / 100 })
   const managed = i => `a:${aureus.id}:${normalise(MANAGED[i])}`
   data.groups = DEMO_FUNDS.map((f, i) => ({ id: `demo${i}`, naam: ['Wereld', 'Opkomend', 'Obligaties'][i], streef: [60, 20, 20][i], isins: [f.isin, ...(i === 0 ? [managed(0)] : i === 2 ? [managed(1)] : [])], voorkeur: f.isin }))
-  const month = -1 + MONTHS
   data.bank = [
-    { id: 'demo-spaar', name: 'Spaargeld (voorbeeld)', type: 'spaar', rate: 1.5, balances: [{ date: day(today, month - 1, 1), value: 7800 }, { date: today, value: 8000 }] },
-    { id: 'demo-betaal', name: 'Betaalrekening (voorbeeld)', type: 'betaal', rate: null, balances: [{ date: today, value: 1450.25 }] },
+    { id: 'demo-spaar', name: 'Spaargeld (voorbeeld)', type: 'spaar', rate: 1.5, balances: [...Array.from({ length: 8 }, (_, i) => ({ date: monthEnd(day(today, i * 5, 1).slice(0, 7)), value: 2500 + 700 * i })), { date: today, value: 8000 }] },
+    { id: 'demo-betaal', name: 'Betaalrekening (voorbeeld)', type: 'betaal', rate: null, balances: [{ date: monthEnd(day(today, 0, 1).slice(0, 7)), value: 1200 }, { date: today, value: 1450.25 }] },
   ]
   data.forecast.savePay = 150
   data.invest = { inleg: '500', minOrder: '' }

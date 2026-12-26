@@ -73,6 +73,8 @@ De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
 - Banksaldo's vul je zelf in (`src/app/bank.js`). Ze tellen mee in het totale vermogen en de projectie, niet in rendement of
   volgende aankoop. Nieuwe velden mogen ontbreken; terug naar een oudere versie kan zonder verlies, maar die weigert back-ups
   van een nieuwere versie.
+- Vermogen in de tijd: een saldo telt door tot het volgende (gestippeld als het ouder is dan 45 dagen). Er is pas een totaal als
+  van elke rekening iets bekend is; onbekend is nooit 0.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
   vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
   Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.

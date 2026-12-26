@@ -47,6 +47,10 @@ export function addBank(data, { name, type, value, rate = null }, today, newId =
 export const setBalances = (data, values, today) => ({
   ...data, bank: bankAccounts(data).map(a => values.has(a.id) ? { ...a, balances: putBalance(a.balances, today, values.get(a.id)) } : a),
 })
+/** Eén saldo van een eerdere datum weghalen; het laatste saldo van een rekening blijft altijd staan. */
+export const removeBalance = (data, id, date) => ({
+  ...data, bank: bankAccounts(data).map(a => a.id === id && a.balances.length > 1 ? { ...a, balances: a.balances.filter(b => b.date !== date) } : a),
+})
 /** rates: Map van rekening-id naar rente (of null). */
 export const setRates = (data, rates) => ({ ...data, bank: bankAccounts(data).map(a => rates.has(a.id) ? { ...a, rate: rates.get(a.id) } : a) })
 export const removeBank = (data, id) => ({ ...data, bank: bankAccounts(data).filter(a => a.id !== id) })
@@ -75,4 +79,48 @@ export function wealth(data, today) {
     parts: parts.map(p => ({ ...p, share: positive ? p.value / value : null })),
     old: accounts.filter(a => dayNumber(today) - dayNumber(a.date) > OLD_DAYS).map(a => a.name),
   }
+}
+
+/** Laatste element met date <= dag, uit een op datum gesorteerde lijst. */
+const lastUntil = (list, day) => list.findLast(x => x.date <= day) ?? null
+
+/**
+ * Vermogen per datum: [{date, invest, bank, total, exact}]. Onbekend is null, nooit 0. Een saldo of waarde geldt tot de
+ * volgende; exact = false als er iets geschat of ouder dan OLD_DAYS bij zit. Van beleggingen telt niets ouders mee.
+ */
+export function wealthHistory(data, today) {
+  const accounts = bankAccounts(data), hasFile = data.sources.length > 0
+  if (!accounts.length) return []
+  const o = hasFile ? overview(data, today) : null
+  const known = (o?.chart ?? []).filter(r => r[1] != null && r[0] <= today).map(r => ({ date: r[0], value: r[1], exact: r[4] }))
+  const age = (day, date) => dayNumber(day) - dayNumber(date)
+  const investAt = day => {
+    if (!hasFile) return { value: 0, exact: true }
+    // bij een DEGIRO-rekening begint de reeks bij de eerste transactie: daarvoor was er niets
+    if (!o.combined && !o.blocked && o.first && day < o.first) return { value: 0, exact: true }
+    const r = lastUntil(known, day)
+    return r && age(day, r.date) <= OLD_DAYS ? { value: r.value, exact: r.exact && r.date === day } : null
+  }
+  const bankAt = day => {
+    const list = accounts.map(a => lastUntil(a.balances, day))
+    return list.includes(null) ? null : { value: total(list.map(b => b.value)), exact: list.every(b => age(day, b.date) <= OLD_DAYS) }
+  }
+  const days = [...new Set([...known.map(r => r.date), ...accounts.flatMap(a => a.balances.map(b => b.date)), today])].filter(d => d <= today).sort()
+  const rows = days.map(date => {
+    const i = investAt(date), b = bankAt(date)
+    return { date, invest: i?.value ?? null, bank: b?.value ?? null, total: i && b ? total([i.value, b.value]) : null, exact: !!(i?.exact && b?.exact) }
+  })
+  // de stand van vandaag is dezelfde als die bovenaan het scherm
+  const now = wealth(data, today), last = rows.at(-1)
+  if (last && now.value != null && !now.missing.length) Object.assign(last, { invest: total([now.value, -last.bank]), total: now.value, exact: !now.old.length })
+  return rows.filter(r => r.invest != null || r.bank != null)
+}
+
+/**
+ * Bekende punten voor de grafiek: [dagnummer, waarde, geschat, gat]. Onbekende datums vallen weg; de lijn loopt er
+ * gestippeld overheen (gat = true) als er meer dan OLD_DAYS tussen twee bekende punten zit.
+ */
+export function chartPoints(rows, key, estimated = () => false) {
+  const known = rows.filter(r => r[key] != null), day = r => dayNumber(r.date)
+  return known.map((r, i) => [day(r), r[key], estimated(r), i > 0 && day(r) - day(known[i - 1]) > OLD_DAYS])
 }

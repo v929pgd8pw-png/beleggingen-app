@@ -1,8 +1,9 @@
 /** Vermogen: beleggingen en banksaldo's samen. */
 import { h, button, card } from '../dom.js'
-import { date, num, pct, toInput } from '../format.js'
+import { date, isDate, num, pct, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { BANK_TYPES, addBank, bankAccounts, latestBalance, parseBalance, parseRate, removeBank, setBalances, setRates, wealth } from '../bank.js'
+import { BANK_TYPES, addBank, bankAccounts, latestBalance, parseBalance, parseRate, removeBalance, removeBank, setBalances, setRates, wealth, wealthHistory, chartPoints } from '../bank.js'
+import { lineChart } from '../chart.js'
 import { interestOf, savingsInput, savingsPath } from '../savings.js'
 
 /** Totaal met de opbouw; staat op Overzicht en bovenaan Vermogen. */
@@ -62,6 +63,52 @@ async function saveNew(app) {
   }
 }
 
+/** Totale vermogen tot nu toe; ook te zien bij Historie. */
+export function wealthChart(app, { link = false } = {}) {
+  if (!bankAccounts(app.data).length) return null
+  const rows = wealthHistory(app.data, app.today()), hidden = app.state.meta.hide, known = rows.filter(r => r.total != null)
+  const hasFile = app.data.sources.length > 0, first = known[0], last = known.at(-1)
+  const more = link && h('div', { class: 'row' }, button('Ouder saldo toevoegen', () => { app.ui.open['bank.old'] = true; app.go('wealth') }))
+  if (known.length < 2) return card('Vermogen in de tijd',
+    h('p', null, 'Voor een grafiek zijn minstens twee momenten nodig waarop alles bekend is. Voeg een ouder saldo toe van elke bankrekening, bijvoorbeeld van 1 januari.'), more)
+  const from = rows.filter(r => r.date >= first.date), change = last.total - first.total
+  const points = chartPoints(from, 'total', r => !r.exact)
+  const chart = lineChart({
+    label: 'Grafiek van je totale vermogen tot nu toe. De cijfers staan in de tabel hieronder.',
+    yText: hidden ? null : v => '€ ' + num(Math.round(v)),
+    xText: d => date(new Date(d * 864e5).toISOString().slice(0, 10)),
+    series: [
+      ...(hasFile ? [{ klasse: 'deposit', points: chartPoints(from, 'invest') }] : []),
+      { klasse: 'value', points },
+    ],
+  })
+  const perMonth = [...new Map(known.map(r => [r.date.slice(0, 7), r])).values()].reverse()
+  return card('Vermogen in de tijd',
+    h('p', null, `Sinds ${date(first.date)}: `, h('strong', null, `${hidden ? '' : change >= 0 ? '+ ' : '− '}${app.money(Math.abs(change))}`), ', inclusief wat je zelf hebt ingelegd of opgenomen.'),
+    chart,
+    h('p', { class: 'legend' }, h('span', { class: 'item' }, h('span', { class: 'key value' }), 'Totaal vermogen'), hasFile && h('span', { class: 'item' }, h('span', { class: 'key deposit' }), 'Waarvan beleggingen')),
+    points.some(p => p[2] || p[3]) && h('p', { class: 'hint' }, 'Gestippeld = schatting, of een periode waarvan niet alles bekend is. Een saldo telt door tot het volgende dat je invult.'),
+    h('details', null, h('summary', null, 'Als tabel'),
+      h('table', null,
+        h('thead', null, h('tr', null, ['Datum', hasFile && 'Beleggingen', 'Bank', 'Totaal'].filter(Boolean).map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, perMonth.map(r => h('tr', null, h('th', { scope: 'row' }, date(r.date)),
+          [hasFile && r.invest, r.bank, r.total].filter(v => v !== false).map(v => h('td', null, app.money(v)))))))),
+    more)
+}
+
+async function saveOld(app, accounts) {
+  const account = accounts.find(a => a.id === draft(app, 'bank.old.id')) ?? accounts[0], day = draft(app, 'bank.old.date')
+  if (!isDate(day)) return app.say('bank-old', 'Kies een datum.', true)
+  if (day > app.today()) return app.say('bank-old', 'De datum ligt in de toekomst.', true)
+  if (day < '1990-01-01') return app.say('bank-old', 'Kies een datum vanaf 1990.', true)
+  const n = parseBalance(draft(app, 'bank.old.value'))
+  if (n.error) return app.say('bank-old', `Saldo: ${n.error}`, true)
+  if (await app.save(setBalances(app.data, new Map([[account.id, n.value]]), day))) {
+    forget(app, 'bank.old.value')
+    app.say('bank-old', `Saldo van ${account.name} op ${date(day)} bewaard.`)
+  }
+}
+
 /** Hoe het spaargeld groeit met rente en maandinleg. */
 function growthCard(app) {
   const { now, save } = savingsInput(app.data)
@@ -94,10 +141,22 @@ export function wealthScreen(app) {
         }), a.type === 'spaar' && field(app, 'bank.r.' + a.id, `Rente ${a.name} (% per jaar)`, { decimal: true, maxlength: 8, fallback: toInput(a.rate) })]),
         submit('Saldo\u2019s bewaren')),
       message(app, 'bank'),
-      h('details', null, h('summary', null, 'Eerdere saldo\u2019s en verwijderen'), accounts.map(a => h('div', { class: 'group' },
+      h('details', { open: !!app.ui.open['bank.old'], ontoggle: e => { app.ui.open['bank.old'] = e.target.open } }, h('summary', null, 'Eerdere saldo\u2019s en verwijderen'),
+        h('p', null, 'Voeg oudere saldo\u2019s toe om je vermogen in de tijd te zien. Bestond een rekening toen nog niet? Vul dan 0 in.'),
+        form(() => saveOld(app, accounts),
+          h('div', { class: 'field' }, h('label', { for: 'bank-old-id' }, 'Bankrekening'),
+            h('select', { id: 'bank-old-id', value: draft(app, 'bank.old.id', accounts[0].id), onchange: e => { app.ui.drafts['bank.old.id'] = e.target.value } },
+              accounts.map(a => h('option', { value: a.id }, a.name)))),
+          field(app, 'bank.old.date', 'Datum van het saldo', { type: 'date', max: app.today() }),
+          field(app, 'bank.old.value', 'Saldo op die datum (euro)', { maxlength: 20 }),
+          submit('Ouder saldo bewaren')),
+        message(app, 'bank-old'),
+        accounts.map(a => h('div', { class: 'group' },
         h('h3', null, a.name),
-        h('ul', { class: 'lines' }, [...a.balances].reverse().slice(0, 24).map(b => h('li', null, h('span', null, date(b.date)), h('strong', null, app.money(b.value))))),
+        h('ul', { class: 'lines' }, [...a.balances].reverse().map(b => h('li', null, h('span', null, date(b.date)), h('strong', null, app.money(b.value)),
+          a.balances.length > 1 && button('Wis', () => confirm(`Saldo van ${a.name} op ${date(b.date)} verwijderen?`) && app.save(removeBalance(app.data, a.id, b.date)), '', { 'aria-label': `Wis saldo van ${a.name} op ${date(b.date)}` })))),
         button('Verwijder', () => confirm(`Rekening "${a.name}" met alle saldo\u2019s verwijderen? Dit kan niet ongedaan worden gemaakt.`) && app.save(removeBank(app.data, a.id)), 'danger', { 'aria-label': `Verwijder bankrekening ${a.name}` }))))),
+    wealthChart(app),
     growthCard(app),
     card('Rekening toevoegen',
       form(() => saveNew(app),

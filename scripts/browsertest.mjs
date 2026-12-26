@@ -144,7 +144,7 @@ async function widths(name) {
       .filter(e => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map(e => e.outerHTML.slice(0, 80))`)
     assert.deepEqual(small, [], `${name}: te kleine knoppen bij ${width}px`)
     if (shots) {
-      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer)/.test(name) })
+      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen)/.test(name) })
       writeFileSync(path.join(shots, `${name}-${width}.png`), Buffer.from(data, 'base64'))
     }
   }
@@ -217,6 +217,16 @@ try {
 
   await click('Bekijk voorbeeld')
   await see('Voorbeeld met verzonnen gegevens')
+  await click('Saldo’s bekijken en bijwerken')
+  await see('Waarvan beleggingen')
+  await click('Als tabel')
+  // elke lijn loopt van het eerste tot het laatste bekende moment
+  for (const k of ['value', 'deposit']) assert.ok(await js(`(() => {
+    const xs = [...document.querySelectorAll('.chart .line.${k}')].flatMap(p => [...p.getAttribute('d').matchAll(/[ML]([\\d.]+)/g)].map(m => +m[1]))
+    return Math.min(...xs) < 101 && Math.max(...xs) > 631
+  })()`), `lijn ${k} dekt de hele periode`)
+  await widths('vermogen-in-de-tijd')
+  await click('Naar overzicht')
   await see('Rendement op je inleg per jaar')
   await see('Per rekening')
   await see('Auréus (voorbeeld)')
@@ -374,7 +384,19 @@ try {
   await type('Rente Mijn spaarpot', '2')
   await click('Saldo’s bewaren')
   await see('Rente in de komende 12 maanden: ongeveer € 40,00.')
+  await see('Voor een grafiek zijn minstens twee momenten nodig')
   await widths('vermogen')
+  await click('Eerdere saldo’s en verwijderen')
+  await click('Ouder saldo bewaren')
+  await see('Kies een datum.')
+  for (const [name, value] of [['Mijn spaarpot', '500'], ['Huishouden', '0']]) {
+    await js(`(() => { const el = document.getElementById('bank-old-id'); el.value = [...el.options].find(o => o.text === ${q(name)}).value; el.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await type('Datum van het saldo', '2020-01-01')
+    await type('Saldo op die datum', value)
+    await click('Ouder saldo bewaren')
+    await see(`Saldo van ${name} op 1 jan 2020 bewaard.`)
+  }
+  await widths('vermogen-oud-saldo')
   await click('Overzicht')
   await see('Totaal vermogen zonder DEGIRO')
   step('banksaldo’s toevoegen en bijwerken; onbekende beleggingen niet als nul')
@@ -507,7 +529,7 @@ try {
   await reload()
   await see('Wat je hebt')
   await click('Historie')
-  await see('Waarde en inleg')
+  await see('Beleggingen: waarde en inleg')
   await click('Als tabel')
   await widths('historie')
   step('werkt offline (server gestopt)')
@@ -588,6 +610,10 @@ try {
   await calculated()
   await see('van je hele vermogen')
   await widths('projectie-alleen-bank')
+  await click('Overzicht')
+  await click('Saldo’s bekijken en bijwerken')
+  await see('Sinds 1 jan 2020: + € 1.480,00')
+  await widths('vermogen-alleen-bank')
   assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
   await click('Meer')
   await type('Typ WIS', 'WIS')

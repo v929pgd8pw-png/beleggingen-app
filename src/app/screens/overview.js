@@ -7,7 +7,7 @@ import { dayNumber } from '../../engine/positions.js'
 import { comparisonCard } from './compare.js'
 import { combinedOverview, reportedCards } from './accounts.js'
 import { addAccountCard, firstFile } from './start.js'
-import { wealthSummary, wealthOffer } from './wealth.js'
+import { wealthSummary, wealthOffer, wealthChart } from './wealth.js'
 
 const UNKNOWN = 'nog niet bekend'
 
@@ -77,7 +77,8 @@ export function historyScreen(app) {
   return [
     h('h1', null, 'Historie'),
     !o.combined && fix(app, o),
-    card('Waarde en inleg',
+    wealthChart(app, { link: true }),
+    card(app.data.bank?.length ? 'Beleggingen: waarde en inleg' : 'Waarde en inleg',
       chart ?? h('p', null, 'Er zijn nog te weinig gegevens voor een grafiek.'),
       h('p', { class: 'legend' }, h('span', { class: 'key value' }), 'Waarde ', h('span', { class: 'key deposit' }), 'Inleg'),
       estimated && h('p', { class: 'hint' }, 'Gestippeld = schatting met oudere koersen.'),

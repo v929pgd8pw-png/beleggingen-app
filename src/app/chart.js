@@ -1,4 +1,4 @@
-/** Kleine grafiek in SVG. series: [{klasse, points: [[x, y|null, geschat]]}], bands: [{klasse, low, high}] met [x, y]. */
+/** Kleine grafiek in SVG. series: [{klasse, points: [[x, y|null, geschat, gat ervoor]]}], bands: [{klasse, low, high}] met [x, y]. */
 import { svg } from './dom.js'
 
 export function lineChart({ series, bands = [], label, yText, xText, left = 100, middle = false, height: H = 300, large = false }) {
@@ -27,7 +27,7 @@ export function lineChart({ series, bands = [], label, yText, xText, left = 100,
       if (p[1] == null) { prev = null; continue }
       if (prev) {
         const part = `M${at(prev)}L${at(p)}`
-        if (prev[2] || p[2]) dashed += part; else solid += part
+        if (prev[2] || p[2] || p[3]) dashed += part; else solid += part
       }
       prev = p
     }

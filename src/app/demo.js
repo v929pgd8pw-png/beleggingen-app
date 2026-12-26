@@ -1,4 +1,5 @@
 /** Verzonnen voorbeeldgegevens: fondsen bestaan niet, ISIN-codes beginnen met XF. */
+import { defaultHousehold } from './household.js'
 import { importAccount } from '../import/degiro.js'
 import { isinCheckDigit, localDate } from './format.js'
 import { emptyState, makeImport } from './model.js'
@@ -107,6 +108,15 @@ export function demoState(today = localDate()) {
     { id: 'demo-betaal', name: 'Betaalrekening (voorbeeld)', type: 'betaal', rate: null, interest: [], balances: [{ date: monthEnd(day(today, 0, 1).slice(0, 7)), value: 1200 }, { date: today, value: 1450.25 }] },
   ]
   data.forecast.savePay = 150
+  const year = Number(today.slice(0, 4)), line = (id, kind, amount, from = null, to = null) => ({ id, kind, amount, from, to })
+  data.household = {
+    ...defaultHousehold(), fixed: 1100, living: 1500,
+    people: [
+      { name: 'Persoon A', born: `${year - 68}-03`, incomes: [line('demo-a1', 'aow', 14900), line('demo-a2', 'pension', 6000)] },
+      { name: 'Persoon B', born: `${year - 64}-05`, incomes: [line('demo-b1', 'work', 9000, null, `${year + 3}-08`), line('demo-b2', 'aow', 14900, `${year + 3}-08`)] },
+    ],
+    extras: [{ id: 'demo-x1', name: 'Nieuwe auto', amount: 15000, year: year + 2 }],
+  }
   data.invest = { inleg: '500', minOrder: '' }
   return state
 }

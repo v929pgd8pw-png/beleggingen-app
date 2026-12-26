@@ -16,7 +16,7 @@ export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} },
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} }, household: null,
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 

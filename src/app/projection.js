@@ -47,11 +47,11 @@ export function validate({ start, annual, vol, pay }) {
   if (pay < 0) throw new Error('inleg mag niet negatief zijn')
 }
 
-const generator = run => {
+export const generator = run => {
   let seed = (47283 + run * 1973) >>> 0
   return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed + .5) / 4294967296 }
 }
-const percentile = (ordered, q) => {
+export const percentile = (ordered, q) => {
   const r = q * (ordered.length - 1), lo = Math.floor(r)
   return ordered[lo] + (r - lo) * ((ordered[lo + 1] ?? ordered[lo]) - ordered[lo])
 }

@@ -7,6 +7,7 @@ import { LIMITS } from '../app/accounts.js'
 import { MAX_SUM, NONE, REGIONS, SECTORS } from '../app/spread.js'
 import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
 import { INDEXES } from '../app/etf.js'
+import { HOUSE_LIMITS, INCOME_KINDS } from '../app/household.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -115,6 +116,15 @@ const holding = v => Array.isArray(v) && v.length === 3 ? [str(120)(v[0]), range
 const profile = obj({ at: date, asOf: date, lines: list(holding, 6000), sectors: map(oneOf(...SECTORS.map(s => s.id)), range(0, 1.05), 20) })
 const etf = obj({ picks: map(isin, oneOf('', ...INDEXES.map(i => i.id)), 1000), profiles: map(oneOf(...INDEXES.flatMap(i => i.symbols)), profile, 20) })
 
+const income = obj({ id: str(60), kind: oneOf(...Object.keys(INCOME_KINDS)), amount: range(0, HOUSE_LIMITS.amount), from: optional(month), to: optional(month) })
+const household = obj({
+  people: list(obj({ name: str(HOUSE_LIMITS.name), born: month, incomes: list(income, HOUSE_LIMITS.incomes) }), 2),
+  fixed: optional(range(0, 1e6)), living: optional(range(0, 1e6)),
+  extras: list(obj({ id: str(60), name: str(HOUSE_LIMITS.name), amount: range(0, HOUSE_LIMITS.amount), year }), HOUSE_LIMITS.extras),
+  until: check(v => Number.isInteger(v) && v >= HOUSE_LIMITS.untilMin && v <= HOUSE_LIMITS.untilMax), margin: range(0, HOUSE_LIMITS.margin),
+  pensionIndex: range(0, HOUSE_LIMITS.index), rate: optional(range(RATE_MIN, RATE_MAX)),
+})
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -136,6 +146,8 @@ const shape = obj({
   splits: v => v === undefined ? {} : map(isin, obj({ regions: weights(REGIONS), sectors: weights(SECTORS) }), 500)(v),
   // ontbreekt in gegevens van vóór 0.13.0
   etf: v => v === undefined ? { picks: {}, profiles: {} } : etf(v),
+  // ontbreekt in gegevens van vóór 0.14.0
+  household: v => v == null ? null : household(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

@@ -97,6 +97,9 @@ tr.now > * { font-weight: 700; }
 .lines strong { white-space: nowrap; }
 .choice { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
 .choice button { flex: 1 1 auto; }
+.subtabs { margin-bottom: 1rem; }
+.subtabs .choice { flex-wrap: nowrap; }
+.subtabs button { flex: 1 1 0; }
 .choice.four { flex-wrap: nowrap; }
 .choice.four button { flex: 1 1 0; min-width: 0; padding-inline: .2rem; }
 .legend .item { display: inline-block; white-space: nowrap; margin-right: .4rem; }

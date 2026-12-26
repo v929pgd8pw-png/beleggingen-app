@@ -68,6 +68,8 @@ geen code op de server en logboeken staan uit. Productie volgt alleen de tak `ma
 - Proefgroep: zie `docs/proefgroep.md`.
 
 De smoke-controle toont alleen aantallen. Zet nooit echte exports in deze map.
+`.gitignore` en `scripts/check-exports.mjs` houden exports, back-ups en sleutelbestanden tegen. De controle zit in `npm test`; zet
+hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPath .githooks`.
 
 ## Keuzes
 

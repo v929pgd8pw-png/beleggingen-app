@@ -79,11 +79,14 @@ const ageAt = (p, m) => Math.floor((m - monthIndex(p.born)) / 12)
 /** Alle bedragen in een uitkomst naar koopkracht van nu. */
 const real = (o, level) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / level]))
 
-/** Eén volgorde: persoon `who` overlijdt in maand `at`, de ander bij leeftijd house.until. o = als bij steadyPath, met o.singleTax. */
-export function scenario(house, e, who, at, wealth, o, inflation) {
+/** Eén volgorde: persoon `who` overlijdt in maand `at`, de ander bij leeftijd house.until. o = als bij steadyPath, met o.singleTax.
+ *  gifts = schenkplan uit gift.js of null. */
+export function scenario(house, e, who, at, wealth, o, inflation, gifts = null) {
   const other = 1 - who, months = monthIndex(house.people[other].born) + house.until * 12 - o.first, n = at - o.first
   if (months - n < 12) return { error: 'late' }
   const after = afterDeath(house, e, who, at), flow = cashflow(after, o.first, months, inflation), spend = spending(house), startYear = Math.floor(o.first / 12), year = Math.floor(at / 12)
+  const plan = gifts?.({ first: o.first, months, deaths: [at, o.first + months], level: flow.level, inflation }) ?? null
+  if (plan) flow.extra = flow.extra.map((x, k) => x + plan.flow[k])
   const pension = Math.max(...partnerPension(house, e, who, at)) * grow(house.pensionIndex, year - startYear)
   const facts = { year, level: flow.level[n], age: ageAt(house.people[other], at), pension, inflation }
   const estateAt = liquid => firstEstate(e, who, liquid, facts), options = { ...o, death: { n, cost: total => estateAt(total).cost, tax: o.singleTax } }
@@ -93,8 +96,8 @@ export function scenario(house, e, who, at, wealth, o, inflation) {
   const second = secondEstate(e, steady.values.at(-1) * endLevel, first.claims, { year: endYear, level: endLevel, years: (months - n) / 12, inflation })
   const list = phases(after, o.first, months, inflation)
   return {
-    who, at, months, steady, first: real(first, facts.level), second: real(second, endLevel), age: facts.age, endYear, phases: list,
+    who, at, months, steady, plan, level: flow.level, first: real(first, facts.level), second: real(second, endLevel), age: facts.age, endYear, phases: list,
     now: list.findLast(p => p.from <= at), before: list.findLast(p => p.from < at), last: list.at(-1), left: (liquid - first.cost) / facts.level,
-    chances: seed => randomPaths(flow, spend, wealth, options, { seed }),
+    chances: (seed, n) => randomPaths(flow, spend, wealth, options, { seed, n }),
   }
 }

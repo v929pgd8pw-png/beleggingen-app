@@ -48,28 +48,36 @@ function pensionCard(app, e, house, { number, fold }) {
     h('p', { class: 'hint' }, 'Een indicatief pensioen koop je pas op je pensioendatum. Of je partner daar later iets van krijgt, kies je dan. Meestal wordt je eigen pensioen lager als je partner is meeverzekerd.'))
 }
 
-export function deathScreen(app) {
-  const ui = controls(app), { hidden, whole, line, fold, slider, choice } = ui, s = situation(app), { house, first } = s
-  const intro = (text, go = true) => [card('Wat als een van jullie overlijdt?', h('p', null, 'Zie wat er dan verandert aan inkomen, uitgaven, vermogen en erfbelasting.'), h('p', { class: 'msg', id: 'dea-step' }, text),
-    go && button('Naar Pensioen', () => { app.ui.part = 'pension'; app.refresh() }, 'primary'))]
-  if (s.step) return intro('Vul eerst bij Pensioen de personen, het inkomen en de uitgaven in.')
-  if (house.people.length < 2) return intro('Dit onderdeel rekent met twee partners. Vul bij Pensioen een tweede persoon in.')
-
-  const e = app.data.estate ?? defaultEstate(), save = patch => change(app, patch), startYear = Math.floor(first / 12)
+/** Uitgangspunten die Overlijden en Schenken delen. problem = {text, to} als er eerst iets nodig is. */
+export function premise(app) {
+  const s = situation(app), { house, first } = s
+  if (s.step) return { problem: { text: 'Vul eerst bij Pensioen de personen, het inkomen en de uitgaven in.', to: 'pension' } }
+  if (house.people.length < 2) return { problem: { text: 'Dit onderdeel rekent met twee partners. Vul bij Pensioen een tweede persoon in.', to: 'pension' } }
+  const e = app.data.estate ?? defaultEstate(), startYear = Math.floor(first / 12)
   const lastYear = Math.floor((Math.min(...house.people.map(p => monthIndex(p.born))) + house.until * 12) / 12) - 1, year = Math.max(startYear, Math.min(e.year ?? startYear + 10, Math.max(startYear, lastYear)))
-  const at = deathMonth(year, first), names = house.people.map(nameOf)
+  const names = house.people.map(nameOf), at = deathMonth(year, first), survivor = names[1 - e.who]
+  const problem = e.kids == null ? { text: 'Vul in hoeveel kinderen er zijn.', to: 'death' }
+    : lacksWill(e) ? { text: 'Zonder huwelijk en zonder testament erf je niets van elkaar. Kies een testament om te zien wat dat verandert.', to: 'death' }
+    : monthIndex(house.people[1 - e.who].born) + house.until * 12 - at < 12 ? { text: `${survivor} is dan al ${house.until} of ouder. Kies een eerder jaar, of reken bij Pensioen tot een hogere leeftijd.`, to: 'death' } : null
+  return { ...s, e, startYear, lastYear, year, at, names, survivor, problem, o: { ...s.o, singleTax: s.singleTax } }
+}
+
+export function deathScreen(app) {
+  const ui = controls(app), { hidden, whole, line, fold, slider, choice } = ui, s = premise(app), { house, first, problem } = s
+  const intro = ({ text, to }) => [card('Wat als een van jullie overlijdt?', h('p', null, 'Zie wat er dan verandert aan inkomen, uitgaven, vermogen en erfbelasting.'), h('p', { class: 'msg', id: 'dea-step' }, text),
+    to === 'pension' && button('Naar Pensioen', () => { app.ui.part = 'pension'; app.refresh() }, 'primary'))]
+  if (problem?.to === 'pension') return intro(problem)
+
+  const { e, startYear, lastYear, year, at, names, survivor, wealth, inflation, m, o } = s, save = patch => change(app, patch)
   const who = card('Wie en wanneer?',
     choice('Wie overlijdt het eerst', names.map((n, i) => ['dea-who' + i, `${n} eerst`, e.who === i, () => save({ who: i })])),
     lastYear > startYear && slider('dea-year', 'Jaar van overlijden', String(year), year, startYear, lastYear, 1, String, v => save({ year: v })),
     slider('dea-share', 'Uitgaven daarna, deel van nu', `${num(e.share)}%`, e.share, ESTATE_LIMITS.shareMin, 100, 1, v => `${num(v)}%`, v => save({ share: v })),
     h('p', { class: 'hint' }, '70% is een aanname. Huis, energie en verzekeringen worden nauwelijks goedkoper; eten, zorg en vervoer wel.'))
   const inputs = [who, estateCard(app, e, house, ui), pensionCard(app, e, house, ui)]
-  if (e.kids == null) return [...intro('Vul hieronder in hoeveel kinderen er zijn.', false), inputs]
-  if (lacksWill(e)) return [...intro('Zonder huwelijk en zonder testament erf je niets van elkaar. Kies hieronder een testament om te zien wat dat verandert.', false), inputs]
+  if (problem) return [...intro(problem), inputs]
 
-  const { wealth, inflation, m } = s, o = { ...s.o, singleTax: s.singleTax }
-  const both = [0, 1].map(i => scenario(house, e, i, at, wealth, o, inflation)), now = both[e.who], survivor = names[1 - e.who]
-  if (now.error) return [...intro(`${survivor} is dan al ${house.until} of ouder. Kies een eerder jaar, of reken bij Pensioen tot een hogere leeftijd.`, false), inputs]
+  const both = [0, 1].map(i => scenario(house, e, i, at, wealth, o, inflation)), now = both[e.who]
   const luck = simulation(app, 'death' + JSON.stringify([house, e, at, first, inflation, wealth, o, app.ui.run]), () => ({ enough: both.map(b => b.error ? null : b.chances(app.ui.run)) }))
   const gap = p => `${whole(Math.abs(p.gap))} ${p.gap > 0.5 ? 'interen' : 'over'}`, end = b => b.steady.empty == null ? `niet vóór ${b.endYear}` : monthName(first + b.steady.empty)
   const chance = i => luck?.enough?.[i] ? pct(luck.enough[i].enough, 0) : '…', kids = e.kids, later = `${survivor} op ${house.until}`

@@ -100,6 +100,7 @@ tr.now > * { font-weight: 700; }
 .subtabs { margin-bottom: 1rem; }
 .subtabs .choice { flex-wrap: nowrap; }
 .subtabs button { flex: 1 1 auto; padding-inline: .5rem; white-space: nowrap; }
+@media (max-width: 480px) { .subtabs .choice { flex-wrap: wrap; } .subtabs button { flex: 1 1 40%; } }
 .choice.four { flex-wrap: nowrap; }
 .choice.four button { flex: 1 1 0; min-width: 0; padding-inline: .2rem; }
 .legend .item { display: inline-block; white-space: nowrap; margin-right: .4rem; }

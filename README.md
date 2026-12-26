@@ -96,6 +96,9 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Overlijden (`src/app/estate.js`, tarieven in `INHERITANCE` van `src/app/rules.js`): twee partners, beide volgordes. De partner houdt
   alles, kinderen krijgen een tegoed; hun erfbelasting wordt voorgeschoten. Partnerpensioen verlaagt de vrijstelling volgens de
   rekenwijze van de Belastingdienst; bij twee bedragen telt het hoogste. Het huis telt voor de belasting, niet om van te leven.
+- Schenken (`src/app/gift.js`, vrijstellingen in `GIFT`): zelfde verloop als bij Overlijden, met en zonder schenkingen in januari. Het kind
+  betaalt de belasting. Binnen 180 dagen voor een overlijden blijft een schenking in het vermogen. De kans dat de ouders genoeg
+  overhouden staat bovenaan; schenken op papier zit er bewust niet in.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
   vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
   Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.

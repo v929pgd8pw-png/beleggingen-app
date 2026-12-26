@@ -9,6 +9,7 @@ import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
 import { INDEXES } from '../app/etf.js'
 import { HOUSE_LIMITS, INCOME_KINDS } from '../app/household.js'
 import { ESTATE_LIMITS, MARRIAGE, WILLS } from '../app/estate.js'
+import { GIFT_LIMITS } from '../app/gift.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -134,6 +135,11 @@ const estate = obj({
   pensions: v => Array.isArray(v) && v.length === 2 ? v.map(optional(obj({ before: pair, after: pair }))) : fail(),
 })
 
+const gift = obj({
+  yearly: optional(range(0, GIFT_LIMITS.amount)), from: optional(year), to: optional(year), once: optional(range(0, GIFT_LIMITS.amount)), onceYear: optional(year),
+  big: check(v => Number.isInteger(v) && v >= 0 && v <= ESTATE_LIMITS.kids), grow: bool,
+})
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -159,6 +165,8 @@ const shape = obj({
   household: v => v == null ? null : household(v),
   // ontbreekt in gegevens van vóór 0.16.0
   estate: v => v == null ? null : estate(v),
+  // ontbreekt in gegevens van vóór 0.17.0
+  gift: v => v == null ? null : gift(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

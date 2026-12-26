@@ -1,7 +1,7 @@
 /**
  * Echte browsertest via het DevTools-protocol (Edge of Chrome, zonder npm-pakketten).
  * node scripts/browsertest.mjs [map-voor-schermafbeeldingen]    (BROWSER=pad voor een andere browser)
- * PART=pensioen, PART=inlezen, PART=overlijden of PART=basis draait één deel; tegelijk is sneller. Zonder PART alles.
+ * PART=pensioen, PART=inlezen, PART=overlijden, PART=schenken of PART=basis draait één deel; tegelijk is sneller. Zonder PART alles.
  * Gebruikt een tijdelijk profiel en alleen verzonnen gegevens; stopt alleen wat hij zelf start.
  */
 import { saxoReport } from '../tests/fixtures/saxo.mjs'
@@ -148,7 +148,7 @@ async function widths(name) {
       .filter(e => e.offsetParent && (e.getBoundingClientRect().height < 43.5 || e.getBoundingClientRect().width < 43.5)).map(e => e.outerHTML.slice(0, 80))`)
     assert.deepEqual(small, [], `${name}: te kleine knoppen bij ${width}px`)
     if (shots) {
-      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|pensioen|overlijden|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen|kwaad-Spreiding)/.test(name) })
+      const { data } = await send('Page.captureScreenshot', { captureBeyondViewport: /^(projectie|pensioen|overlijden|schenken|vergelijking|twee|bedrijven|datums|koersen|voorbeeld|aankoop-samen|meer|vermogen|kwaad-Spreiding)/.test(name) })
       writeFileSync(path.join(shots, `${name}-${width}.png`), Buffer.from(data, 'base64'))
     }
   }
@@ -249,7 +249,7 @@ async function death() {
   await type('Testament', 'partner')
   await ready()
   await commit('Aantal kinderen', '')
-  await see('Vul hieronder in hoeveel kinderen er zijn.')
+  await see('Vul in hoeveel kinderen er zijn.')
   await commit('Aantal kinderen', '0')
   await ready()
   assert.ok(!/tweede overlijden|kinderen/i.test(await js(`document.querySelector('#dea-compare').innerText + document.querySelector('#dea-first').innerText`)), 'zonder kinderen geen kinderregels')
@@ -262,6 +262,60 @@ async function death() {
   await click('Stop voorbeeld')
   await see('Je bestanden blijven op dit apparaat')
   step('overlijden: voorbeeld, beide volgordes, testament, samenwonen, geen kinderen en verborgen bedragen')
+}
+
+async function gift() {
+  const ready = () => until(`!!document.querySelector('#gif-result:not(.busy)')`, 'uitkomst schenken')
+  const result = () => js(`document.querySelector('#gif-result').innerText`), table = () => js(`document.querySelector('#gif-compare').innerText`)
+  const clean = async () => assert.ok(!/NaN|undefined|null|Infinity/.test(await text()))
+  const hide = async on => { await click('Meer'); await js('document.querySelector("#hide").click()'); await until(`document.querySelector("#hide")?.checked === ${on}`, 'verbergen'); await click('Projectie'); await click('Schenken'); await ready() }
+  await click('Bekijk voorbeeld')
+  await see('Voorbeeld met verzonnen gegevens')
+  await click('Projectie'); await click('Schenken')
+  await ready()
+  await see('Wel of niet schenken')
+  await click('Schenkingen per jaar')
+  await click('Hoe is dit berekend?')
+  assert.ok(await js(`document.querySelectorAll('#gif-years tbody tr').length > 10`))
+  await clean()
+  await widths('schenken-voorbeeld')
+  const before = await table()
+  await commit('Elk jaar per kind', '9000')
+  await ready()
+  assert.notEqual(await table(), before)
+  await see('kans op een tekort groot')
+  await see('niet genoeg geld meer om te blijven schenken')
+  await widths('schenken-teveel')
+  await commit('Laatste jaar', '1999')
+  await see('kies een jaar vanaf')
+  await commit('Laatste jaar', String(Number(today.slice(0, 4)) + 2))
+  await commit('Eenmalig extra per kind', '12000')
+  await commit('Voor hoeveel kinderen geldt de hogere vrijstelling?', '5')
+  await see('hooguit 2')
+  await commit('Voor hoeveel kinderen geldt de hogere vrijstelling?', '1')
+  await js(`document.getElementById('f-pro-gif-grow')?.click() ?? document.getElementById('gif-grow').click()`)
+  await ready()
+  await clean()
+  await widths('schenken-aangepast')
+  await hide(true)
+  assert.ok(!/€\s?\d/.test(await result() + await table()), 'geen bedragen zichtbaar')
+  await hide(false)
+  await commit('Elk jaar per kind', '')
+  await commit('Eenmalig extra per kind', '')
+  await see('Vul hieronder in wat je wilt schenken.')
+  await ready()
+  await clean()
+  await click('Overlijden')
+  await commit('Aantal kinderen', '0')
+  await click('Schenken')
+  await see('Bij Overlijden staat dat er geen kinderen zijn.')
+  await click('Naar Overlijden')
+  await commit('Aantal kinderen', '')
+  await click('Schenken')
+  await see('Vul in hoeveel kinderen er zijn.')
+  await click('Stop voorbeeld')
+  await see('Je bestanden blijven op dit apparaat')
+  step('schenken: voorbeeld, te veel, eenmalig, grenzen, leeg, verborgen en zonder kinderen')
 }
 
 async function intake() {
@@ -319,7 +373,7 @@ async function intake() {
   await see('Samen: € 1.300 per maand')
   await see('AOW: € 13.500')
   await click('Overlijden')
-  await see('Vul hieronder in hoeveel kinderen er zijn.')
+  await see('Vul in hoeveel kinderen er zijn.')
   await commit('Aantal kinderen', '2')
   await see('Als Persoon 1 overlijdt: ingevuld')
   await click('Als Persoon 2 overlijdt: ingevuld')
@@ -327,6 +381,12 @@ async function intake() {
   await reload()
   await click('Projectie'); await click('Overlijden')
   await until(`!!document.querySelector('#dea-result:not(.busy) .big')`, 'bewaard na herladen')
+  await click('Schenken')
+  await commit('Elk jaar per kind', '700')
+  await reload()
+  await click('Projectie'); await click('Schenken')
+  await until(`!!document.querySelector('#gif-result:not(.busy) .big')`, 'schenking bewaard na herladen')
+  assert.equal(await js(`document.getElementById('f-pro-gif-yearly').value`), '700', 'schenking bewaard')
   await click('Pensioen')
   await widths('pensioen-ingelezen')
   step('inlezen: pensioenoverzicht en bankexport controleren, kiezen, overnemen en niets anders bewaren')
@@ -456,6 +516,7 @@ try {
   await connect()
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 760, deviceScaleFactor: 1, mobile: true })
   if (PART === 'overlijden' || !PART) { await send('Page.navigate', { url: origin + '/' }); await death() }
+  if (PART === 'schenken' || !PART) { await send('Page.navigate', { url: origin + '/' }); await gift() }
   if (PART === 'pensioen' || !PART) await pension()
   if (PART === 'inlezen' || !PART) { await send('Page.navigate', { url: origin + '/' }); await intake() }
   if (!PART || PART === 'basis') {

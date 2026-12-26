@@ -5,8 +5,9 @@ import { controls } from './controls.js'
 import { growthScreen } from './growth.js'
 import { pensionScreen } from './pension.js'
 import { deathScreen } from './death.js'
+import { giftScreen } from './gift.js'
 
-const PARTS = [['growth', 'Groei', growthScreen], ['pension', 'Pensioen', pensionScreen], ['death', 'Overlijden', deathScreen]]
+const PARTS = [['growth', 'Groei', growthScreen], ['pension', 'Pensioen', pensionScreen], ['death', 'Overlijden', deathScreen], ['gift', 'Schenken', giftScreen]]
 
 export function projectionScreen(app) {
   const now = PARTS.find(p => p[0] === app.ui.part) ?? PARTS[0]

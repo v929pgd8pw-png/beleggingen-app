@@ -51,6 +51,8 @@ export const INHERITANCE = {
   year: 2027, peildatum: '26-12-2026', partner: 849564, minimum: 219477, child: 26912,
   limit: 158669, frozenUntil: 2031, low: 10, high: 20, interest: 6, latent: 30,
 }
+/** Schenkbelasting 2027, zelfde tarieven als erfbelasting (SRA, 21-12-2026). once = eenmalig, kind van 18 tot 40, in plaats van yearly. */
+export const GIFT = { year: 2027, yearly: 7088, once: 33991 }
 const FACTORS = [[90, 2], [85, 3], [80, 4], [75, 5], [70, 7], [65, 8], [60, 10], [55, 11], [50, 12], [40, 13], [30, 14], [20, 15], [0, 16]]
 /** Factor voor een levenslang recht bij deze leeftijd. */
 export const lifeFactor = age => FACTORS.find(f => age >= f[0])[1]

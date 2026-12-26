@@ -65,6 +65,9 @@ geen code op de server en logboeken staan uit. Productie volgt alleen de tak `ma
   zet de profielnaam en het e-mailadres in de openbare commit.
 - `dist/` bevat uitsluitend de app. Test precies dat pakket met `APP_ROOT=dist node scripts/browsertest.mjs`.
 - Verhoog bij elke wijziging `src/app/version.js`, anders krijgen gebruikers de nieuwe versie niet.
+- De build zet in `dist/sw.js` een controlegetal per bestand (`scripts/stamp.mjs`). Tijdens een uitrol geven servers soms oude en nieuwe
+  bestanden door elkaar; de app bewaart een nieuwe versie pas als elk bestand klopt en blijft tot dan de oude gebruiken. De hosting mag
+  bestanden daarom niet aanpassen.
 - Laat Web Analytics uit en zet "Enable Preview Builds" uit.
 - `wrangler` is alleen gereedschap om te publiceren; de app zelf heeft geen afhankelijkheden.
 - **Verander het webadres niet meer.** Gegevens horen bij het adres; op een nieuw adres begint iedereen leeg.

@@ -1,8 +1,9 @@
 /** Maakt dist/ met uitsluitend de bestanden die gepubliceerd mogen worden. */
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { ALLOWED } from './serve.mjs'
+import { stamp } from './stamp.mjs'
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))), OUT = path.join(ROOT, 'dist')
 const EXTRA = ['_headers', '404.html']
@@ -17,4 +18,6 @@ for (const f of files) {
   mkdirSync(path.dirname(path.join(OUT, f)), { recursive: true })
   cpSync(path.join(ROOT, f), path.join(OUT, f))
 }
+const sw = path.join(OUT, 'sw.js')
+writeFileSync(sw, stamp(readFileSync(sw, 'utf8'), f => readFileSync(path.join(OUT, f))))
 console.log(`dist/: ${files.length} bestanden, versie ${readFileSync(path.join(ROOT, 'src/app/version.js'), 'utf8').match(/'([^']+)'/)[1]}`)

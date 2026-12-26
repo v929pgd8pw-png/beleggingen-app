@@ -6,6 +6,7 @@
  */
 import { saxoReport } from '../tests/fixtures/saxo.mjs'
 import { spawn } from 'node:child_process'
+import { stamp } from './stamp.mjs'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -1107,8 +1108,23 @@ try {
   await click('Overzicht')
   step('Saxo toegevoegd: geld op de rekening telt mee en kan uit')
 
-  const override = { 'src/app/version.js': "self.APP_VERSION = '9.9.9-test'\n" }
+  const next = "self.APP_VERSION = '9.9.9-test'\n", disk = f => readFileSync(path.join(process.env.APP_ROOT ?? '.', f))
+  // halve uitrol: sw.js is al nieuw, een ander bestand nog oud
+  const override = { 'sw.js': stamp(String(disk('sw.js')), f => f === 'src/app/version.js' ? next : disk(f)) }
+  const caught = problems.length, oldKeys = await js('caches.keys()')
   await stopServer()
+  server = await serve(port, (method, url) => served.push(`${method} ${url}`), override)
+  await reload()
+  await until(`caches.keys().then(k => k.some(x => x.includes('9.9.9')))`, 'nieuwe versie wordt geprobeerd')
+  await until(`navigator.serviceWorker.getRegistration().then(r => !r.installing && !r.waiting)`, 'halve uitrol geweigerd')
+  assert.ok(!(await text()).includes('Nieuwe versie beschikbaar'), 'halve uitrol hoort niet te worden aangeboden')
+  await stopServer()
+  await reload()
+  await see('Per rekening')
+  assert.ok(oldKeys.every(k => !k.includes('9.9.9')) && (await text()).includes('Versie 0.'), 'oude versie werkt nog, ook zonder internet')
+  problems.splice(caught, Infinity, ...problems.slice(caught).filter(p => !/integrity|digest|ERR_CONNECTION|Failed to fetch|unknown error occurred when fetching/.test(JSON.stringify(p))))
+  step('halve uitrol: nieuwe versie geweigerd, oude blijft werken')
+  override['src/app/version.js'] = next
   server = await serve(port, (method, url) => served.push(`${method} ${url}`), override)
   await reload()
   await see('Nieuwe versie beschikbaar')

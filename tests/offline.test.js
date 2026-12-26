@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
 import { install, DELAYS } from '../src/app/offline.js'
+import { stamp } from '../scripts/stamp.mjs'
 
 /** Verzonnen service worker die na de start naar een eindtoestand gaat. */
 function worker(end) {
@@ -43,4 +44,25 @@ test('service worker: een haperend bestand krijgt drie kansen', async () => {
     return job.then(() => tries['styles.css'], () => 'mislukt')
   }
   assert.deepEqual([await run(0), await run(2), await run(3)], [1, 3, 'mislukt'])
+})
+
+test('gebouwde service worker: controlegetal per bestand, geen los versiebestand, eigen map per inhoud', async () => {
+  const source = readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), read = extra => f => f === 'src/app/version.js' ? "self.APP_VERSION = '1.2.3'" : f + (f === 'styles.css' ? extra : '')
+  const run = async code => {
+    const on = {}, added = [], names = []
+    vm.runInNewContext(code, {
+      self: { addEventListener: (k, f) => { on[k] = f } }, importScripts() { assert.fail('laadt een los bestand') }, setTimeout, URL,
+      caches: { open: async n => { names.push(n); return { async add(r) { added.push(r) } } } }, Request: class { constructor(url, o) { Object.assign(this, { url }, o) } },
+    })
+    let job
+    on.install({ waitUntil: p => { job = p } })
+    await job
+    return { name: names[0], added }
+  }
+  const a = await run(stamp(source, read(''))), b = await run(stamp(stamp(source, read('')), read(' ')))
+  assert.ok(a.added.length > 60 && a.added.every(r => /^sha256-[\w+/]{43}=$/.test(r.integrity) && r.cache === 'reload'))
+  assert.match(a.name, /^beleggingen-1\.2\.3-[0-9a-f]{12}$/)
+  assert.notEqual(a.name, b.name)
+  assert.equal(a.added.filter((r, i) => r.integrity !== b.added[i].integrity).length, 1)
+  assert.throws(() => stamp('leeg', read('')), /BUILD/)
 })

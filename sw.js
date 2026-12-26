@@ -1,7 +1,9 @@
 /* Bewaart alleen de bestanden van de app, nooit gegevens van de gebruiker. */
-importScripts('src/app/version.js')
+// scripts/stamp.mjs vult bij het bouwen {id, hashes}. Dit bestand haalt dan niets anders op: tijdens een uitrol kan een ander bestand nog oud zijn.
+const BUILD = null
+if (!BUILD) importScripts('src/app/version.js')
 const PREFIX = 'beleggingen-'
-const CACHE = PREFIX + self.APP_VERSION
+const CACHE = PREFIX + (BUILD?.id ?? self.APP_VERSION)
 const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
@@ -17,9 +19,9 @@ const FILES = [
   'src/engine/allocation.js', 'src/engine/benchmark.js', 'src/engine/companies.js', 'src/engine/portfolio.js', 'src/engine/positions.js', 'src/engine/returns.js', 'src/engine/snapshot.js',
 ]
 
-/** Een haperende verbinding mag niet meteen de hele installatie kosten. */
+/** Een haperende verbinding mag niet meteen de hele installatie kosten. Een bestand met een ander controlegetal weigert de browser. */
 async function save(cache, file, tries = 3) {
-  try { await cache.add(new Request(file, { cache: 'reload' })) }
+  try { await cache.add(new Request(file, { cache: 'reload', ...BUILD && { integrity: BUILD.hashes[file] } })) }
   catch (e) {
     if (tries < 2) throw e
     await new Promise(r => setTimeout(r, 1000))

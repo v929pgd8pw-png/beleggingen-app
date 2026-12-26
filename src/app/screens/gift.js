@@ -43,7 +43,7 @@ export function giftScreen(app) {
     chance: [a, b].map(x => x.chances(app.ui.run).enough), safe: safeYearly(house, e, g, at, wealth, o, inflation, { seed: app.ui.run, goals }),
   }))
   const chance = i => luck?.chance ? pct(luck.chance[i], 0) : '…', safe = !luck || luck.error ? '…' : luck.safe === null ? 'geen grens gevonden' : whole(luck.safe)
-  const facts = h('p', { class: 'hint' }, `Uitgangspunt: ${names[e.who]} overlijdt in ${s.year}, ${survivor} met ${house.until}. Bij gelijk rendement van ${percent(s.rate)}. `)
+  const facts = h('p', { class: 'hint' }, `Uitgangspunt: ${names[e.who]} overlijdt in ${s.year}, ${survivor} met ${house.until}. Bij gelijk rendement van ${percent(s.rate)}${s.o.plan ? ' nu, dat verandert met je verdeling' : ''}. `)
   const room = line(`Per kind per jaar te schenken met ${pct(CERTAINTY)} kans${goals.length ? ', naast je doelen' : ''}`, safe)
   if (none) return [h('section', { class: luck ? 'card hero' : 'card hero busy', id: 'gif-result' }, h('p', { class: 'label' }, 'Schenken aan je kinderen'), h('p', { class: 'msg', id: 'gif-step' }, 'Vul hieronder een schenkdoel of een jaarlijks bedrag in.'),
     h('ul', { class: 'lines' }, line('Kans dat jullie geld reikt zonder schenken', chance(0)), room), facts), inputs]

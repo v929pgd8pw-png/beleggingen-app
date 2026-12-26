@@ -36,6 +36,15 @@ export const aowStart = p => {
 const active = (i, m) => (!i.from || m >= monthIndex(i.from)) && (!i.to || m < monthIndex(i.to))
 const GROUP = { aow: 'pension', pension: 'pension', work: 'work', self: 'self', other: 'other' }
 
+/** Tot wanneer iemand nog werkt: het eerste eigen pensioen of de AOW. null = al met pensioen. */
+export function workUntil(p, first) {
+  const starts = p.incomes.filter(i => i.kind === 'aow' || i.kind === 'pension').map(i => i.from ? monthIndex(i.from) : 0)
+  const at = Math.min(...starts, aowStart(p))
+  return at > first ? at : null
+}
+/** Heeft deze persoon nu een inkomen? */
+export const earns = (p, first) => p.incomes.some(i => active(i, first))
+
 /** Wat er nog ontbreekt om te kunnen rekenen. */
 export function missing(h) {
   if (!h?.people.length) return 'people'
@@ -120,23 +129,34 @@ export function phases(h, first, months, inflation) {
 }
 
 /**
+ * Wat er na een jaar van aandelen (plus) of obligaties (min) omgezet moet worden om van deel x naar deel y te gaan.
+ * Opnames van dat jaar gaan eerst van de soort die toch al minder moet worden. v = waarde na de opnames.
+ */
+export function switched(x, y, v, sold) {
+  if (x > y) return Math.max(0, (x - y) * v - (1 - x) * sold)
+  return y > x ? -Math.max(0, (y - x) * v - x * sold) : 0
+}
+
+/**
  * Eén verloop. Tekort gaat eerst van betaalgeld, dan van spaargeld, dan van beleggingen; wat overblijft gaat naar sparen.
  * wealth = {invest, saved, fixed}; o = {first, rate, saveRate, tax, sigma}; rand = toeval of null; visit = per maand meekijken.
  * o.death = {n, cost(vermogen), tax}: eenmalige kosten in maand n en andere belasting vanaf het jaar erna.
+ * o.plan = {start, list: [{x, log, sigma}], cost}: verdeling per kalenderjaar (mix.js). In december wordt omgezet naar de verdeling van het volgende jaar.
  * Geeft de maand waarin er voor het eerst geld tekortkomt (of null).
  */
 function run(flow, spend, wealth, o, rand, visit) {
-  const months = flow.income.length, { death } = o, drift = Math.log1p(o.rate / 100) / 12, saveFactor = Math.pow(1 + o.saveRate / 100, 1 / 12)
+  const months = flow.income.length, { death, plan } = o, drift = Math.log1p(o.rate / 100) / 12, saveFactor = Math.pow(1 + o.saveRate / 100, 1 / 12)
   const sigma = o.sigma / 100 / Math.sqrt(12), steady = Math.exp(drift)
+  const partOf = year => plan.list[Math.max(0, Math.min(plan.list.length - 1, year - plan.start))]
   let { tax } = o, v = wealth.invest, s = wealth.saved, c = Math.max(0, wealth.fixed), basis = null, empty = null, spare = null
   // rood staan is een schuld die eerst wordt aangezuiverd
   let debt = Math.max(0, -wealth.fixed)
-  let v0 = v, cash0 = s + c, sold = 0, gain = 0, interest = 0, inYear = 0
+  let v0 = v, cash0 = s + c, sold = 0, gain = 0, interest = 0, inYear = 0, soldYear = 0
   const sell = amount => {
     const w = Math.min(v, amount)
     if (w > 0) {
       if (basis !== null) { const cost = basis * w / v; gain += w - cost; basis -= cost }
-      v -= w; sold += w
+      v -= w; sold += w; soldYear += w
     }
     return amount - w
   }
@@ -149,11 +169,12 @@ function run(flow, spend, wealth, o, rand, visit) {
     const m = o.first + n, year = Math.floor(m / 12)
     if (death?.tax && year > Math.floor((o.first + death.n) / 12)) tax = death.tax
     if (tax && basis === null && year >= tax.start_nieuw) basis = v // aanname: waarde bij invoering is de kostprijs
-    let factor = steady
-    if (rand && sigma) {
+    const now = plan ? partOf(year) : null, spread = now ? now.sigma : sigma
+    let factor = now ? Math.exp(now.log) : steady
+    if (rand && spread) {
       let z = spare
       if (z === null) { const r = Math.sqrt(-2 * Math.log(rand())), a = 2 * Math.PI * rand(); z = r * Math.cos(a); spare = r * Math.sin(a) } else spare = null
-      factor = Math.exp(drift + sigma * z)
+      factor = Math.exp((now ? now.log : drift) + spread * z)
     }
     const before = v, earned = s * (saveFactor - 1)
     v *= factor; s += earned; interest += earned; inYear++
@@ -162,7 +183,19 @@ function run(flow, spend, wealth, o, rand, visit) {
     debt = 0
     let short = 0
     if (need > 0) short = pay(need); else s -= need
-    let paid = 0
+    let paid = 0, moved = 0, fee = 0
+    if (plan && m % 12 === 11) {
+      moved = switched(now.x, partOf(year + 1).x, v, soldYear)
+      const size = Math.min(v, Math.abs(moved))
+      if (size > 0) {
+        // omzetten is verkopen: de koerswinst op dat deel telt mee, daarna is de nieuwe kostprijs hoger
+        if (basis !== null) { const won = size * (1 - basis / v); gain += won; basis += won }
+        fee = size * plan.cost / 100
+        if (basis !== null) basis *= 1 - fee / v
+        v -= fee
+      }
+      soldYear = 0
+    }
     if (tax && (m % 12 === 11 || n === months - 1)) {
       const part = inYear / 12, dividend = v0 * (tax.dividendrendement || 0) / 100 * part
       const due = year >= tax.start_nieuw ? resultTax(dividend + interest + gain, tax) : wealthTax(year, v0, v, -sold, cash0, interest, tax) * part
@@ -172,7 +205,7 @@ function run(flow, spend, wealth, o, rand, visit) {
       v0 = v; cash0 = s + c; sold = 0; interest = 0; inYear = 0
     }
     if (short > 0.005 && empty === null) empty = n
-    visit?.(n, { total: v + s + c, once, result: before * (factor - 1) + earned, need, short, tax: paid })
+    visit?.(n, { total: v + s + c, once, result: before * (factor - 1) + earned, need, short, tax: paid, moved, fee })
   }
   return empty
 }
@@ -185,9 +218,9 @@ export function steadyPath(flow, spend, wealth, o) {
     const m = o.first + n, year = Math.floor(m / 12), d = flow.level[n]
     values.push(r.total / d)
     paid += r.tax / d
-    if (years.at(-1)?.year !== year) years.push({ year, income: 0, spend: 0, once: 0, result: 0, tax: 0, short: 0, end: 0, level: d })
+    if (years.at(-1)?.year !== year) years.push({ year, income: 0, spend: 0, once: 0, result: 0, tax: 0, short: 0, end: 0, moved: 0, fee: 0, level: d })
     const y = years.at(-1)
-    y.income += flow.income[n] / d; y.spend += spend * (flow.part?.[n] ?? 1) + flow.extra[n] / d; y.once += r.once / d; y.result += r.result / d; y.tax += r.tax / d; y.short += r.short / d; y.end = r.total / d
+    y.income += flow.income[n] / d; y.spend += spend * (flow.part?.[n] ?? 1) + flow.extra[n] / d; y.once += r.once / d; y.result += r.result / d; y.tax += r.tax / d; y.short += r.short / d; y.moved += r.moved / d; y.fee += r.fee / d; y.end = r.total / d
   })
   return { values, years, empty, paid }
 }

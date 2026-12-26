@@ -105,7 +105,7 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Schenken (`src/app/gift.js`, vrijstellingen in `GIFT`): zelfde verloop als bij Overlijden, met en zonder schenkingen in januari. Het kind
   betaalt de belasting. Binnen 180 dagen voor een overlijden blijft een schenking in het vermogen. De kans dat de ouders genoeg
   overhouden staat bovenaan; schenken op papier zit er bewust niet in.
-- Aandelen en obligaties (`src/app/mix.js`): soort per belegging, en rendement en schommeling die bij de verdeling horen. Aannames en bron staan in `ASSUMED`.
+- Aandelen en obligaties (`src/app/mix.js`): soort per belegging, en rendement en schommeling die bij de verdeling horen. Aannames en bron staan in `ASSUMED`. Afbouwen of oplopen over de jaren: `glidePlan`, met omzetten in december (`switched` in `household.js`).
 - Schenkdoelen (`src/app/goals.js`): per doel alles ineens, spreiden en de eenmalige vrijstelling naast elkaar; standaard de minste belasting.
 - Grote eenmalige uitgaven (`src/app/screens/extras.js`): één lijst in `household.extras` voor alle onderdelen van Projectie.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één

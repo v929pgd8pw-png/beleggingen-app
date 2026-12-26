@@ -41,5 +41,5 @@ export function mixCard(app, ui, view, where, on) {
       assume('link', 'Samenhang (0 tot 1)', 1, '0 = ze bewegen los van elkaar, 1 = ze stijgen en dalen samen. Hoger geeft minder bescherming.'),
       changed && h('div', { class: 'row' }, button('Terug naar standaard', () => save({ stockRate: null, stockSigma: null, bondRate: null, bondSigma: null, link: null }), '', { id: 'mix-reset' })),
       h('p', { class: 'hint' }, `Standaard: ${ASSUMED_FROM}, midden van de verwachting voor de komende tien jaar; de samenhang van ${num(ASSUMED.link)} is een eigen aanname. Vóór fondskosten. Voorzichtiger is 20% schommeling voor aandelen en 8% voor obligaties (Commissie Parameters 2022). Leeg = standaard.`)),
-    h('p', { class: 'hint' }, 'De app gaat ervan uit dat je de verdeling steeds gelijk houdt. Kosten en belasting van dat bijstellen zijn niet meegerekend.')))
+    h('p', { class: 'hint' }, 'De app gaat ervan uit dat je de verdeling steeds gelijk houdt. Kosten en belasting van dat bijstellen zijn niet meegerekend. Risico afbouwen over de jaren stel je in bij Pensioen; dat telt ook in Overlijden en Schenken.')))
 }

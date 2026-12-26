@@ -9,14 +9,15 @@ import { axisMoney, lineChart, yearTicks } from '../chart.js'
 import { RATE_MAX, RATE_MIN, taxSettings } from '../projection.js'
 import { INCOME_TAX, AOW_2027 } from '../rules.js'
 import {
-  CERTAINTY, HOUSE_LIMITS, INCOME_KINDS, affordable, aowMonth, cashflow, defaultHousehold, duration, emptyPerson, missing, monthIndex,
+  CERTAINTY, HOUSE_LIMITS, INCOME_KINDS, affordable, aowMonth, cashflow, defaultHousehold, duration, earns, emptyPerson, workUntil, missing, monthIndex,
   monthText, parseMonth, phases, randomPaths, spending, steadyPath,
 } from '../household.js'
 import { controls, simulation } from './controls.js'
 import { model } from './growth.js'
 import { intakePicker, intakeReview } from './intake.js'
-import { blend, mixInPension } from '../mix.js'
+import { blend, glideOf, mixInPension } from '../mix.js'
 import { mixCard } from './mix.js'
+import { glideCard } from './glide.js'
 import { extrasEditor } from './extras.js'
 
 export const percent = v => v.toFixed(2).replace('.', ',') + '%'
@@ -84,7 +85,7 @@ function peopleCard(app, house) {
     message(app, 'people'))
 }
 
-function incomeCard(app, house, { whole, hidden }) {
+function incomeCard(app, house, { whole, hidden }, first) {
   if (!house.people.length) return null
   const editing = app.ui.income, kind = draft(app, 'pen.inc.kind', 'aow'), who = house.people[Number(draft(app, 'pen.inc.who', '0'))] ?? house.people[0]
   const edit = (i, x) => {
@@ -94,11 +95,18 @@ function incomeCard(app, house, { whole, hidden }) {
     document.getElementById('f-pen-inc-amount')?.focus()
   }
   const stop = () => { app.ui.income = null; forget(app, 'pen.inc.'); app.refresh() }
+  const addWork = i => {
+    app.ui.income = null
+    Object.assign(app.ui.drafts, { 'pen.inc.who': String(i), 'pen.inc.kind': 'work', 'pen.inc.amount': '', 'pen.inc.from': '', 'pen.inc.to': textMonth(monthText(workUntil(house.people[i], first))) })
+    app.refresh()
+    document.getElementById('f-pen-inc-amount')?.focus()
+  }
+  const working = p => p.incomes.some(x => x.kind === 'work' || x.kind === 'self')
   const remove = x => { if (app.ui.income === x.id) { app.ui.income = null; forget(app, 'pen.inc.') } return change(app, now => ({ people: now.people.map(p => ({ ...p, incomes: p.incomes.filter(y => y.id !== x.id) })) })) }
   const hints = {
     aow: `Bruto per jaar met vakantiegeld. Volledige AOW in 2027: ${num(AOW_2027.together)} per persoon als je samenwoont, ${num(AOW_2027.single)} als je alleen woont.`,
     pension: 'Bruto per jaar, uit je pensioenoverzicht. Neem het bedrag onder "te bereiken" als je blijft werken, anders onder "opgebouwd".',
-    work: 'Bruto per jaar, met vakantiegeld.', self: 'Winst per jaar na ondernemersaftrek.', other: 'Netto per jaar, bijvoorbeeld huur of alimentatie.',
+    work: 'Bruto per jaar, met vakantiegeld. Weet je alleen het nettoloon, kies dan "Ander inkomen (netto)" en vul het bedrag per jaar in.', self: 'Winst per jaar na ondernemersaftrek.', other: 'Netto per jaar, bijvoorbeeld huur of alimentatie.',
   }
   return card('Inkomen',
     h('p', null, 'Neem AOW en pensioen over van mijnpensioenoverzicht.nl. Vergeet het loon tot aan het pensioen niet.'),
@@ -107,7 +115,10 @@ function incomeCard(app, house, { whole, hidden }) {
         h('div', null, h('strong', null, `${INCOME_KINDS[x.kind]}: ${whole(x.amount)}`), h('p', { class: 'hint' }, `per jaar, ${x.from ? 'vanaf ' + monthName(monthIndex(x.from)) : 'nu al'}${x.to ? ' tot ' + monthName(monthIndex(x.to)) : ''}`)),
         h('div', { class: 'row right' }, button('Wijzig', () => edit(i, x), '', { 'aria-label': `Wijzig ${INCOME_KINDS[x.kind]} van ${nameOf(p, i)}` }),
           button('Verwijder', () => remove(x), '', { 'aria-label': `Verwijder ${INCOME_KINDS[x.kind]} van ${nameOf(p, i)}` })))))
-        : h('p', { class: 'hint' }, 'Nog geen inkomen ingevuld.')]),
+        : h('p', { class: 'hint' }, 'Nog geen inkomen ingevuld.'),
+      workUntil(p, first) !== null && !working(p) && [
+        !earns(p, first) && h('p', { class: 'msg' }, `${nameOf(p, i)} heeft nu nog geen inkomen in de berekening. Werkt ${nameOf(p, i)} nog, voeg dan het loon toe tot het pensioen in ${monthName(workUntil(p, first))}.`),
+        h('div', { class: 'row' }, button('Loon tot pensioen toevoegen', () => addWork(i), '', { id: `pen-work-${i}`, 'aria-label': `Loon tot pensioen toevoegen voor ${nameOf(p, i)}` }))]]),
     h('h3', null, editing ? 'Inkomen wijzigen' : 'Inkomen toevoegen'),
     form(() => saveIncome(app, house),
       house.people.length > 1 && select(app, 'pen.inc.who', 'Van wie', '0', house.people.map((p, i) => [String(i), nameOf(p, i)])),
@@ -121,12 +132,13 @@ function incomeCard(app, house, { whole, hidden }) {
 
 function spendCard(app, house, ui, first) {
   const { number, whole } = ui
-  const save = patch => change(app, patch), total = spending(house)
+  const save = patch => change(app, patch), total = spending(house), { inflation } = app.data.forecast
   return card('Uitgaven',
     h('p', null, 'Wat geven jullie per maand uit? Tel sparen en overboekingen naar eigen rekeningen niet mee.'),
     number('pen-fixed', 'Vaste lasten per maand (euro)', house.fixed, 1e6, v => save({ fixed: v }), { secret: true, hint: 'Hypotheek of huur, energie, verzekeringen, gemeente, abonnementen. Verdeel jaarrekeningen over twaalf maanden.' }),
     number('pen-living', 'Overige uitgaven per maand (euro)', house.living, 1e6, v => save({ living: v }), { secret: true, hint: 'Boodschappen, auto, uit eten, vakanties, cadeaus. Verdeel vakanties over twaalf maanden.' }),
     (house.fixed != null || house.living != null) && h('p', null, 'Samen: ', h('strong', null, `${whole(total)} per maand`), `, ${whole(total * 12)} per jaar.`),
+    total > 0 && h('p', { class: 'hint', id: 'pen-inflation' }, `Vul bedragen in van nu. De uitgaven stijgen elk jaar mee met de inflatie van ${num(inflation)}%: ${whole(total)} per maand nu wordt ${whole(total * (1 + inflation / 100) ** 10)} over tien jaar.`),
     h('details', { open: !!app.ui.open.penextra, ontoggle: e => { app.ui.open.penextra = e.target.open } }, h('summary', null, `Grote eenmalige uitgaven${house.extras.length ? ` (${house.extras.length})` : ''}`),
       extrasEditor(app, ui, Math.floor(first / 12))))
 }
@@ -137,20 +149,21 @@ export function situation(app) {
   const { mix } = m, mixed = mixInPension(mix, house.rate), rate = mixed ? mix.result.rate : house.rate ?? m.rate, sigma = mixed ? mix.result.sigma : m.sigma, lack = missing(house), needStart = m.start == null, needRate = rate == null
   const step = lack || needStart || needRate ? { people: 'Vul eerst in voor wie je rekent.', income: 'Vul nu het inkomen in.', spend: 'Vul nu de uitgaven in.' }[lack] ?? (needStart ? 'Vul bij Aannames de waarde van je beleggingen in.' : 'Kies bij Aannames een rendement.') : null
   if (step) return { m, f, house, first, rate, sigma, mixed, needStart, needRate, step }
+  const glide = mixed ? glideOf(mix, Math.floor(first / 12)) : null
   const now = m.savings.now, wealth = { invest: m.start, saved: now.start, fixed: now.fixed }, taxOf = partner => taxSettings({ tax: { ...f.tax, partner } }, m.past.dividendYield)
-  const o = { first, rate, saveRate: m.savings.save.rate, tax: taxOf(house.people.length === 2), sigma }
+  const o = { first, rate, saveRate: m.savings.save.rate, tax: taxOf(house.people.length === 2), sigma, ...(glide?.plan ? { plan: glide.plan } : {}) }
   // weinig eigen maanden: de schommeling is dan een ruwe schatting
   const short = !mixed && !m.mixed && wealth.invest > 0 && f.sigma == null && m.estimate != null && m.past.vol.months < 36
-  return { m, f, house, first, rate, sigma, mixed, short, needStart, needRate, step, wealth, o, singleTax: taxOf(false), inflation: f.inflation, total: wealth.invest + wealth.saved + wealth.fixed }
+  return { m, f, house, first, rate, sigma, mixed, glide, short, needStart, needRate, step, wealth, o, singleTax: taxOf(false), inflation: f.inflation, total: wealth.invest + wealth.saved + wealth.fixed }
 }
 
 export function pensionScreen(app) {
   const ui = controls(app), { hidden, whole, line, fold, slider, number, choice } = ui, base0 = situation(app)
-  const { m, f, house, first, rate, sigma, mixed, short, needStart, needRate, step } = base0, save = patch => change(app, patch)
+  const { m, f, house, first, rate, sigma, mixed, short, glide, needStart, needRate, step } = base0, save = patch => change(app, patch)
   const setRate = v => save({ rate: Math.min(RATE_MAX, Math.max(RATE_MIN, Math.round(v * 10) / 10)) })
   const review = intakeReview(app, save, ui)
   const inputs = [
-    intakePicker(app), peopleCard(app, house), incomeCard(app, house, ui), spendCard(app, house, ui, first),
+    intakePicker(app), peopleCard(app, house), incomeCard(app, house, ui, first), spendCard(app, house, ui, first),
     mixCard(app, ui, m.mix, 'pension', mixed),
     card('Aannames',
       needStart && number('pen-start', 'Waarde van je beleggingen nu (euro)', null, 1e12, v => app.update(d => ({ ...d, forecast: { ...d.forecast, start: v } })), { secret: true, hint: 'Je huidige waarde is niet bekend; vul zelf een bedrag in. Het geldt ook voor Groei.' }),
@@ -160,7 +173,8 @@ export function pensionScreen(app) {
       rate > 7 && h('p', { class: 'msg' }, `${percent(rate)} per jaar is hoog voor een periode van tientallen jaren. Kijk ook wat er gebeurt bij een lager rendement.`),
       slider('pen-until', 'Reken tot de jongste zo oud is', `${house.until} jaar`, house.until, HOUSE_LIMITS.untilMin, HOUSE_LIMITS.untilMax, 1, v => `${v} jaar`, v => save({ until: v })),
       slider('pen-index', 'Pensioen stijgt per jaar', percent(house.pensionIndex), house.pensionIndex, 0, 5, 0.1, percent, v => save({ pensionIndex: v })),
-      h('p', { class: 'hint' }, `Inflatie is ${num(f.inflation)}% (aan te passen bij Groei). AOW, loon en uitgaven stijgen daarmee mee. Stijgt je pensioen minder, dan kun je er elk jaar minder van kopen.`),
+      number('pen-inflation', 'Inflatie per jaar (%)', f.inflation, 15, v => app.update(d => ({ ...d, forecast: { ...d.forecast, inflation: v ?? 2 } })), { hint: 'Geldt ook voor Groei.' }),
+      h('p', { class: 'hint' }, `AOW, loon en uitgaven stijgen mee met de inflatie. Stijgt je pensioen minder, dan kun je er elk jaar minder van kopen.`),
       slider('pen-margin', 'Onzekerheid in je uitgaven', `± ${num(house.margin)}%`, house.margin, 0, HOUSE_LIMITS.margin, 1, v => `± ${num(v)}%`, v => save({ margin: v }))),
   ]
   if (step) {
@@ -179,6 +193,7 @@ export function pensionScreen(app) {
   const gapText = p => p.gap > 0.5 ? ['Interen per maand', whole(p.gap)] : ['Over per maand', whole(Math.max(0, -p.gap))]
   const chance = x => x == null ? '…' : pct(x, 0)
   const lastGap = list.at(-1), noAow = house.people.map((p, i) => p.incomes.some(x => x.kind === 'aow') ? null : nameOf(p, i)).filter(Boolean)
+  const idle = house.people.map((p, i) => workUntil(p, first) !== null && !earns(p, first) ? nameOf(p, i) : null).filter(Boolean)
 
   const result = h('section', { class: luck ? 'card hero' : 'card hero busy', id: 'pen-result', 'aria-live': 'polite' },
     h('p', { class: 'label' }, `${head.gap > 0.5 ? 'Interen op je vermogen' : 'Je houdt over'}, vanaf ${monthName(head.from)}`),
@@ -189,6 +204,7 @@ export function pensionScreen(app) {
       line('Geld op bij gelijk rendement', end(steady.empty)),
       line(`Kans dat het reikt tot ${house.until} jaar`, chance(base?.enough)),
       line(`Uit te geven per maand met ${pct(CERTAINTY)} kans`, luck?.max == null ? '…' : whole(luck.max))),
+    idle.length > 0 && h('p', { class: 'msg' }, `Er is nu nog geen inkomen ingevuld voor ${idle.join(' en ')}. Bij Inkomen kun je het loon tot het pensioen toevoegen.`),
     noAow.length > 0 && h('p', { class: 'msg' }, `Er is geen AOW ingevuld voor ${noAow.join(' en ')}. Daardoor kan het interen te hoog lijken.`),
     luck?.error && h('p', { class: 'msg bad' }, 'Simulatie niet mogelijk: ' + luck.error),
     h('p', { class: 'hint' }, 'Alle bedragen in koopkracht van nu. Een rekenvoorbeeld, geen voorspelling en geen advies.'))
@@ -202,7 +218,7 @@ export function pensionScreen(app) {
       series: [{ klasse: 'value', name: 'Middelste uitkomst', points: every(base.paths[1]) }],
     }),
     !base && h('p', { class: 'hint' }, 'Bezig met rekenen…'),
-    h('p', { class: 'hint' }, `2.000 simulaties met ${percent(rate)} rendement en ${percent(sigma)} schommeling per jaar${mixed ? `, bij ${pct(m.mix.shares, 0)} aandelen en ${pct(1 - m.mix.shares, 0)} obligaties` : ''}. Slechte jaren aan het begin tellen extra zwaar, omdat je dan moet verkopen als de koers laag staat.`),
+    h('p', { class: 'hint' }, `2.000 simulaties met ${percent(rate)} rendement en ${percent(sigma)} schommeling per jaar${mixed ? `, bij ${pct(m.mix.shares, 0)} aandelen en ${pct(1 - m.mix.shares, 0)} obligaties` : ''}${o.plan ? `, in ${glide.until - glide.from + 1} jaar naar ${pct(glide.later, 0)} aandelen` : ''}. Slechte jaren aan het begin tellen extra zwaar, omdat je dan moet verkopen als de koers laag staat.`),
     short && h('p', { class: 'msg' }, `De schommeling komt uit maar ${m.past.vol.months} maanden van jezelf. De echte onzekerheid is waarschijnlijk groter. Stel bij Groei een hogere schommeling in, bijvoorbeeld 15%, om dat te zien.`))
 
   const periods = card('Inkomen en uitgaven per periode', h('div', { id: 'pen-phases' }, list.map(p => [
@@ -227,8 +243,8 @@ export function pensionScreen(app) {
   // dezelfde toekomst met een andere verdeling, zodat zichtbaar is wat minder schommeling kost
   const span = Math.min(20, Math.floor(months / 12)), current = mixed ? Math.round(m.mix.shares * 100) : null
   const parts = [...new Set([100, 80, 60, 40, 20, ...(current === null ? [] : [current])])].sort((x, y) => y - x)
-  const other = wealth.invest > 0 && base ? simulation(app, 'mix' + JSON.stringify([house, first, inflation, wealth, o, m.mix.used, app.ui.run]), () => ({
-    rows: parts.map(p => { const b = blend(p / 100, m.mix.used), r = randomPaths(flow, spend, wealth, { ...o, rate: b.rate, sigma: b.sigma }, { seed: app.ui.run, n: 1000 }); return [p, r.enough, ...r.paths.map(x => x[span])] }),
+  const other = wealth.invest > 0 && base ? simulation(app, 'mix' + JSON.stringify([house, first, inflation, wealth, o, m.mix.used, app.ui.run, 'vast']), () => ({
+    rows: parts.map(p => { const b = blend(p / 100, m.mix.used), r = randomPaths(flow, spend, wealth, { ...o, plan: null, rate: b.rate, sigma: b.sigma }, { seed: app.ui.run, n: 1000 }); return [p, r.enough, ...r.paths.map(x => x[span])] }),
   })) : null
   const top = Math.max(0, ...(other?.rows ?? []).flatMap(r => r.slice(2))), unit = top >= 1e6 ? 1e4 : top >= 1e4 ? 1e3 : 1
   const shortMoney = v => hidden ? app.money(v) : axisMoney(Math.round(v / unit) * unit, top).replaceAll(' ', '\u00a0')
@@ -238,5 +254,7 @@ export function pensionScreen(app) {
       : h('p', { class: 'hint' }, other?.error ? 'Simulatie niet mogelijk: ' + other.error : 'Bezig met rekenen…'),
     h('p', { class: 'hint' }, `Vermogen na ${span} jaar in koopkracht van nu; slecht en goed = 1 op de 10 is nog lager of hoger. Minder aandelen maakt de verschillen kleiner. Is het geld krap, dan kan de kans juist dalen, omdat je het rendement nodig hebt. Geen advies.`))
 
-  return [review, result, chart, mixes, periods, margins, perYear, inputs]
+  const gliding = wealth.invest > 0 && glideCard(app, ui, { base: base0, flow, spend, steady, ready: !!base })
+
+  return [review, result, chart, mixes, gliding, periods, margins, perYear, inputs]
 }

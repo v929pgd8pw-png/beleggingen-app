@@ -11,7 +11,7 @@ import { NONE } from './spread.js'
 
 export const KINDS = { stock: 'Aandelen (ook vastgoed, goud en overig)', bond: 'Obligaties of geld' }
 export const FROM = { report: 'uit het rapport', share: 'los aandeel', index: 'volgt een aandelenindex', split: 'uit je sectorverdeling', name: 'op basis van de naam', none: 'nog niet bekend' }
-export const MIX_LIMITS = { rateMin: -10, rateMax: 20, sigma: 40, kinds: 2000 }
+export const MIX_LIMITS = { rateMin: -10, rateMax: 20, sigma: 40, kinds: 2000, cost: 5, yearMax: 2200 }
 /**
  * Verwacht rendement (meetkundig, vóór kosten) en schommeling per jaar, in procenten.
  * Midden van de bandbreedte voor een belegger in euro's: wereldwijde aandelen 4,4-6,4% en 18,2%, obligaties 3,0-4,0% en 5,8%.
@@ -20,7 +20,9 @@ export const MIX_LIMITS = { rateMin: -10, rateMax: 20, sigma: 40, kinds: 2000 }
 export const ASSUMED = { stockRate: 5.4, stockSigma: 18, bondRate: 3.5, bondSigma: 5.8, link: 0.2 }
 export const ASSUMED_FROM = 'Vanguard, stand 31 maart 2026'
 /** null = standaard. pension: null = met de verdeling, tenzij er bij Pensioen al een eigen rendement was gekozen. */
-export const defaultMix = () => ({ shares: null, stockRate: null, stockSigma: null, bondRate: null, bondSigma: null, link: null, pension: null, growth: false })
+export const defaultMix = () => ({ shares: null, stockRate: null, stockSigma: null, bondRate: null, bondSigma: null, link: null, pension: null, growth: false, later: null, from: null, until: null, cost: null })
+/** Kosten van omzetten in procenten van het bedrag, voor verkoop en aankoop samen. Eigen aanname. */
+export const SWITCH_COST = 0.2
 
 const BOND = /\b(bonds?|treasury|treasuries|gilts?|bunds?|govt|government|aggregate|fixed income|corporate|high yield|t bills?|overnight|money market|geldmarkt\w*|obligatie\w*|staatsobligatie\w*|staatslening\w*|bedrijfsobligatie\w*|rentefonds)\b/i
 export const kindFromName = name => BOND.test(String(name ?? '').replace(/[-_/]+/g, ' ')) ? 'bond' : null
@@ -72,6 +74,25 @@ export function mixView(data, today) {
   const actual = total > 0 ? 1 - sum(valued.filter(p => p.kind === 'bond')) / total : null, shares = settings.shares !== null ? settings.shares / 100 : actual
   const used = assumptions(settings)
   return { settings, used, list, unknown, unknownShare: total ? sum(unknown) / total : 0, noPrice: list.filter(p => p.value === null), actual, shares, result: shares === null ? null : blend(shares, used) }
+}
+
+/**
+ * Verdeling per kalenderjaar voor de rekenkern. a en b = deel in aandelen nu en later (0 tot 1).
+ * Aan het eind van elk jaar van `from` t/m `until` wordt een gelijk deel omgezet; vanaf het jaar erna geldt b.
+ */
+export function glidePlan(a, b, { from, until, cost, used }) {
+  const last = Math.max(from, until), steps = last - from + 1
+  const list = Array.from({ length: steps + 1 }, (_, i) => {
+    const x = a + (b - a) * i / steps, r = blend(x, used)
+    return { x, log: Math.log1p(r.rate / 100) / 12, sigma: r.sigma / 100 / Math.sqrt(12) }
+  })
+  return { start: from, list, cost }
+}
+/** De gekozen afbouw (of opbouw), met de jaren waarin die loopt; plan = null als de verdeling gelijk blijft. */
+export function glideOf(view, year) {
+  const s = view.settings, from = Math.max(year, s.from ?? year), until = Math.max(from, s.until ?? from + 9), later = s.later === null ? null : s.later / 100
+  const options = { from, until, cost: s.cost ?? SWITCH_COST, used: view.used }
+  return { ...options, later, plan: later === null || view.shares === null || Math.abs(later - view.shares) < 0.005 ? null : glidePlan(view.shares, later, options) }
 }
 
 /** Rekent dit onderdeel met de verdeling? */

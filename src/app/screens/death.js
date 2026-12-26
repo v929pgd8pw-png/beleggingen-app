@@ -102,7 +102,7 @@ export function deathScreen(app) {
       h('tbody', null, row('Per maand ervoor', b => gap(b.before)), row('Per maand erna', b => gap(b.now)), both.some(b => b.last !== b.now) && row('Per maand uiteindelijk', b => gap(b.last)), row('Netto inkomen erna', b => whole(b.now.income)),
         row('Erfbelasting eerste overlijden', b => whole(b.first.partnerTax + b.first.kidTax)), row('Geld op', end), row('Kans dat het reikt', (_, i) => chance(i)),
         kids > 0 && row('Erfbelasting tweede overlijden', b => whole(b.second.tax)), kids > 0 && row('Per kind uiteindelijk', b => whole(b.second.total / kids)))),
-    h('p', { class: 'hint' }, `Eerste overlijden in ${year}, tweede als de ander ${house.until} wordt. Bij een gelijkblijvend rendement van ${percent(s.rate)}.`))
+    h('p', { class: 'hint' }, `Eerste overlijden in ${year}, tweede als de ander ${house.until} wordt. Bij een gelijkblijvend rendement van ${percent(s.rate)}${s.o.plan ? ' nu, dat verandert met je verdeling' : ''}.`))
 
   const lines = both.map((b, i) => b.error ? null : { klasse: i === e.who ? 'value' : 'deposit', name: `${names[i]} eerst`, points: b.steady.values.filter((_, k) => k % 12 === 0).map((v, k) => [k * 12, v]) }).filter(Boolean)
   const chart = card('Geld en beleggingen',

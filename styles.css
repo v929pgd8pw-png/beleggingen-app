@@ -94,6 +94,8 @@ input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 .slider { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; font-weight: 600; margin-top: .75rem; }
 .busy { opacity: .55; }
 table.compare { overflow-wrap: normal; }
+.has-flows > * { border-bottom: 0; padding-bottom: 0; }
+.flows td { text-align: left; color: var(--muted); padding-top: .1rem; }
 .key { display: inline-block; width: 1.2rem; height: 4px; margin: 0 .35rem .2rem .5rem; background: var(--accent); }
 .key.deposit { background: var(--second); }
 .steps { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }

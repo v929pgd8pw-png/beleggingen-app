@@ -62,11 +62,15 @@ export function combinedOverview(app, o) {
 
 /** Wat Auréus zelf meldt, ongewijzigd: rendement per jaar en per maand, en de kosten. */
 export function reportedCards(app) {
+  const flows = r => [r.deposits && `Gestort ${app.money(r.deposits)}`, r.withdrawals && `Opgenomen ${app.money(Math.abs(r.withdrawals))}`].filter(Boolean).join(' · ')
   const table = (first, rows) => h('table', null,
     h('thead', null, h('tr', null, [first, 'Rendement', 'Eindwaarde'].map(t => h('th', { scope: 'col' }, t)))),
-    h('tbody', null, rows.map(([name, r]) => h('tr', null, h('th', { scope: 'row' }, name), h('td', null, pct(r.twr, 2)), h('td', null, app.money(r.end))))))
+    h('tbody', null, rows.map(([name, r]) => [
+      h('tr', { class: flows(r) ? 'has-flows' : '' }, h('th', { scope: 'row' }, name), h('td', null, pct(r.twr, 2)), h('td', null, app.money(r.end))),
+      flows(r) && h('tr', { class: 'flows' }, h('td', { colspan: 3 }, `${name}: ${flows(r).toLowerCase()}`)),
+    ])))
   return aureusSources(app.data).map(s => card(`Volgens Auréus: ${s.name}`,
-    h('p', { class: 'hint' }, `Zoals in het rapport, t/m ${date(s.asOf)}.`),
+    h('p', { class: 'hint' }, `Zoals in het rapport, t/m ${date(s.asOf)}. Door stortingen en opnames kan de eindwaarde sterk veranderen.`),
     s.years.length > 0 && table('Jaar', [...s.years].reverse().map(y => [String(y.year), y])),
     s.months.length > 0 && h('details', null, h('summary', null, 'Per maand'), table('Maand', [...s.months].reverse().map(m => [periodName(m.month), m]))),
     s.costs.length > 0 && [h('h3', null, 'Kosten'),

@@ -4,7 +4,7 @@
  */
 import { h, card, button } from '../dom.js'
 import { parseAmount, num, toInput, date } from '../format.js'
-import { field, message, forget } from '../ui.js'
+import { field, message, forget, form, submit, draft } from '../ui.js'
 import { history, overview } from '../model.js'
 import {
   pathOf, simulate, netPath, netSimulate, buildUp, taxSettings, allowance, BOX3, HORIZONS, RATE_MIN, RATE_MAX, MANUAL_SIGMA,
@@ -49,6 +49,40 @@ function model(app) {
   const asOf = f.start == null && known != null ? o.asOf : today
   const source = f.rate != null ? 'eigen aanname' : basis ? `${NAMES[basis]}, historisch` : null
   return { f, o, past, known, start, pay, options, basis, rate, source, estimate, sigma, asOf, years: f.horizon }
+}
+
+/** Eerste keer, of als waarde of rendement onbekend is: alleen vragen wat nodig is, met een knop. */
+function startForm(app, m, save) {
+  const { f, o, start, rate } = m, needStart = start == null, needRate = rate == null
+  const calculate = () => {
+    const patch = {}, bad = text => app.say('calc', text, true)
+    if (needStart) {
+      const n = parseAmount(draft(app, 'calc.start'))
+      if (n.error || n.value > 1e12) return bad('Vul een beginbedrag in, bijvoorbeeld 10.000,00.')
+      patch.start = n.value
+    }
+    if (needRate) {
+      const n = parseAmount(draft(app, 'calc.rate'))
+      if (n.error || n.value > RATE_MAX) return bad(`Vul een rendement in van 0 tot ${num(RATE_MAX)} procent, bijvoorbeeld 4 of 7.`)
+      patch.rate = clampRate(n.value)
+    }
+    const text = draft(app, 'calc.pay', m.pay ? toInput(m.pay) : '').trim(), n = text ? parseAmount(text) : { value: 0 }
+    if (n.error || n.value > 1e6) return bad('Vul bij de inleg een bedrag in, of laat het leeg.')
+    if (n.value !== m.pay || f.pay != null) patch.pay = n.value
+    forget(app, 'calc.')
+    delete app.ui.messages.calc
+    return save(patch)
+  }
+  const last = o.value != null && !app.state.meta.hide ? ` De laatst bekende waarde is ${app.money(o.value)} op ${date(o.asOf)}.` : ''
+  return card('Bereken je projectie',
+    h('p', null, 'Zie hoe je vermogen kan groeien. Niemand weet wat beleggen gaat opleveren.'),
+    form(calculate,
+      needStart && field(app, 'calc.start', 'Beginbedrag (euro)', { decimal: true, hint: `Je waarde van vandaag is niet volledig bekend; vul zelf een bedrag in.${last}` }),
+      needRate && field(app, 'calc.rate', 'Rendement per jaar (%)', { decimal: true, hint: 'Je eigen rendement is nog niet bekend. Kies zelf een aanname, bijvoorbeeld 4 of 7.' }),
+      field(app, 'calc.pay', 'Inleg per maand (euro, mag leeg)', { decimal: true, fallback: m.pay && !app.state.meta.hide ? toInput(m.pay) : '' }),
+      message(app, 'calc'),
+      submit('Bereken projectie')),
+    h('p', { class: 'hint' }, 'Daarna zie je de uitkomst en kun je looptijd, methode, kosten en belasting aanpassen.'))
 }
 
 export function projectionScreen(app) {
@@ -147,12 +181,7 @@ export function projectionScreen(app) {
   const netName = view && ([view.f.box3 && 'na belasting', view.f.real && 'in koopkracht van nu'].filter(Boolean).join(', ') || 'zonder belasting en inflatie')
 
   const hero = h('section', { class: busy ? 'card hero busy' : 'card hero', 'aria-live': 'polite', id: 'pro-result' },
-    !ready ? [
-      h('p', { class: 'label' }, start == null ? 'Vul een beginbedrag in' : 'Kies een rendement'),
-      h('p', null, start == null
-        ? 'De waarde van vandaag is niet bekend. Vul hieronder een beginbedrag in, of werk je waarden bij.'
-        : 'Kies hieronder een percentage, bijvoorbeeld 4% of 7%.'),
-    ] : error ? h('p', { class: 'msg bad' }, 'Projectie niet mogelijk: ' + error)
+    error ? h('p', { class: 'msg bad' }, 'Projectie niet mogelijk: ' + error)
       : !view ? h('p', { class: 'label' }, 'Bezig met rekenen…')
         : [
           h('p', { class: 'label' }, busy ? 'Bezig met rekenen…' : `${view.mc ? 'Middelste uitkomst' : 'Basisscenario'} na ${view.years} jaar (${xText(view.years * 12)})`),
@@ -232,6 +261,9 @@ export function projectionScreen(app) {
     ? `Geen betrouwbare schatting uit je eigen maandrendementen. ${f.sigma == null ? `${MANUAL_SIGMA}% is` : 'Dit is'} een handmatige aanname.`
     : `Geschat uit ${m.past.vol.months} maandrendementen (${m.past.vol.from} t/m ${m.past.vol.to}): ${percent(m.estimate)}.${m.past.vol.status !== 'ok' ? ' ' + m.past.vol.status + '.' : ''}`
 
+  if (!ready) return [h('h1', null, 'Projectie'), startForm(app, m, save)]
+
+  const showResult = () => document.getElementById('pro-result')?.scrollIntoView({ block: 'start' })
   return [
     h('h1', null, 'Projectie'),
     hero,
@@ -259,7 +291,9 @@ export function projectionScreen(app) {
         h('p', { class: 'hint' }, mc
           ? 'Maandrendementen zijn normaal verdeeld met gemiddelde ln(1+g)/12 en standaardafwijking gelijk aan de jaarschommeling gedeeld door √12. Extreme koersbewegingen kunnen onderschat zijn. Dezelfde toevalsreeks blijft actief tot je opnieuw simuleert.'
           : 'De band toont twee vaste jaarrendementen rond het basisrendement. Er is geen kans aan gekoppeld; de uitkomst kan ook buiten de band vallen.'),
-        h('p', { class: 'hint' }, 'MWR is je eigen rendement, met het moment van storten erin; TWR meet alleen de keuze van beleggingen.'))),
+        h('p', { class: 'hint' }, 'MWR is je eigen rendement, met het moment van storten erin; TWR meet alleen de keuze van beleggingen.')),
+      h('div', { class: 'row' }, button('Toon uitkomst', showResult, 'primary', { id: 'pro-show' })),
+      h('p', { class: 'hint' }, 'Elke wijziging wordt meteen doorgerekend.')),
     card('Netto: wat je overhoudt',
       view && netChart(),
       tick('pro-real', 'Koopkracht van nu', f.real, v => save({ real: v })),

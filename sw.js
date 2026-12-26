@@ -6,7 +6,7 @@ const FILES = [
   './', 'styles.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'src/app/version.js', 'src/app/main.js', 'src/app/dom.js', 'src/app/ui.js', 'src/app/chart.js', 'src/app/format.js',
-  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js',
+  'src/app/model.js', 'src/app/demo.js', 'src/app/projection.js', 'src/app/quotes.js', 'src/app/offline.js',
   'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
   'src/app/screens/projection.js', 'src/app/screens/more.js', 'src/app/screens/compare.js',
   'src/app/screens/accounts.js', 'src/app/screens/companies.js', 'src/app/screens/prices.js', 'src/app/accounts.js',
@@ -17,8 +17,17 @@ const FILES = [
   'src/engine/allocation.js', 'src/engine/benchmark.js', 'src/engine/companies.js', 'src/engine/portfolio.js', 'src/engine/positions.js', 'src/engine/returns.js', 'src/engine/snapshot.js',
 ]
 
+/** Een haperende verbinding mag niet meteen de hele installatie kosten. */
+async function save(cache, file, tries = 3) {
+  try { await cache.add(new Request(file, { cache: 'reload' })) }
+  catch (e) {
+    if (tries < 2) throw e
+    await new Promise(r => setTimeout(r, 1000))
+    await save(cache, file, tries - 1)
+  }
+}
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))))
+  event.waitUntil(caches.open(CACHE).then(cache => Promise.all(FILES.map(f => save(cache, f)))))
 })
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys()

@@ -4,6 +4,7 @@ import { forget } from './ui.js'
 import { money, localDate } from './format.js'
 import { needsBackupReminder, emptyState } from './model.js'
 import { demoState } from './demo.js'
+import { install } from './offline.js'
 import { createStore, idbBackend, memoryBackend } from '../storage/db.js'
 import { welcome, importScreen } from './screens/start.js'
 import { overviewScreen, historyScreen } from './screens/overview.js'
@@ -27,6 +28,7 @@ const channel = 'BroadcastChannel' in self ? new BroadcastChannel('beleggingen')
 
 export const app = {
   version: self.APP_VERSION,
+  offline: false,
   state: emptyState(),
   demo: false,
   ui: { route: 'overview', drafts: {}, messages: {}, open: {}, run: 0 },
@@ -162,11 +164,15 @@ export function render() {
 
 async function registerWorker() {
   if (!('serviceWorker' in navigator)) return
-  const reg = await navigator.serviceWorker.register('sw.js')
-  const offer = () => { if (reg.waiting && navigator.serviceWorker.controller) { app.ui.update = reg.waiting; render() } }
-  reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer))
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (app.ui.reload) location.reload() })
-  offer()
+  const known = new Set()
+  app.offline = await install(navigator.serviceWorker, reg => {
+    const offer = () => { if (reg.waiting && navigator.serviceWorker.controller) { app.ui.update = reg.waiting; render() } }
+    if (!known.has(reg)) reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer))
+    known.add(reg)
+    offer()
+  })
+  if (app.ui.route === 'more') render()
 }
 
 addEventListener('popstate', e => { app.ui.route = e.state?.route ?? 'overview'; app.ui.messages = {}; render() })

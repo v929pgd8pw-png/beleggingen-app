@@ -13,7 +13,7 @@ export const ALLOWED = /^(index\.html|styles\.css|sw\.js|manifest\.webmanifest|i
 export const securityHeaders = () => Object.fromEntries(readFileSync(path.join(ROOT, '_headers'), 'utf8')
   .split(/\r?\n/).filter(l => /^\s+[^\s!]/.test(l)).map(l => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]))
 
-/** override: {bestand: inhoud}, alleen gebruikt door de browsertest om een nieuwe versie na te bootsen. */
+/** override: {bestand: inhoud}, alleen gebruikt door de browsertest om een nieuwe versie of (met null) een verbroken verbinding na te bootsen. */
 export function serve(port = 4173, log = () => {}, override = {}) {
   const headers = securityHeaders()
   const server = createServer(async (req, res) => {
@@ -24,6 +24,7 @@ export function serve(port = 4173, log = () => {}, override = {}) {
     if (/^\/index\.html(\?|$)/.test(req.url)) { res.writeHead(308, { ...headers, Location: '/' }); return res.end() }
     const file = req.url.split('?')[0].slice(1) || 'index.html'
     if (!ALLOWED.test(file)) return send(404, 'Niet gevonden')
+    if (override[file] === null) return req.socket.destroy()
     try { send(200, override[file] ?? await readFile(path.join(ROOT, file)), TYPES[path.extname(file)]) }
     catch { send(404, 'Niet gevonden') }
   })

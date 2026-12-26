@@ -325,9 +325,20 @@ try {
   assert.ok(!/NaN|undefined|null|Infinity/.test(shown), shown)
   assert.ok(shown.includes('Waarde: nog niet bekend'), 'oude waarde mag niet als stand van nu verschijnen')
   await click('Projectie')
-  assert.equal(await js(`document.getElementById('f-pro-start').value`), '', 'geen verouderd beginbedrag')
-  await see('Vul een beginbedrag in')
+  await see('Bereken je projectie')
+  assert.equal(await js(`document.getElementById('f-calc-start').value`), '', 'geen verouderd beginbedrag')
   await widths('projectie-leeg')
+  await click('Bereken projectie')
+  await see('Vul een beginbedrag in, bijvoorbeeld')
+  await type('Beginbedrag', '10000')
+  await type('Rendement per jaar', '5')
+  await type('Inleg per maand', '100')
+  await click('Bereken projectie')
+  await calculated()
+  await see('Bij 5,00% per jaar (eigen aanname)')
+  await see('Kans onder start + inleg')
+  await click('Toon uitkomst')
+  await widths('projectie-berekend')
   await click('20 jaar')
   await until(`document.getElementById('term-20')?.getAttribute('aria-pressed') === 'true'`, 'looptijd')
   await click('Mijn verdeling')
@@ -445,7 +456,9 @@ try {
   await click('Als tabel')
   await widths('historie')
   step('werkt offline (server gestopt)')
-  server = await serve(port, (method, url) => served.push(`${method} ${url}`))
+  // na het wissen moet alles opnieuw worden opgehaald, maar een bestand is eerst onbereikbaar
+  const broken = { 'icons/maskable-512.png': null }
+  server = await serve(port, (method, url) => served.push(`${method} ${url}`), broken)
 
   await click('Meer')
   await type('Typ WIS', 'nee')
@@ -455,6 +468,17 @@ try {
   await click('Alles wissen')
   await see('Kies je bestanden')
   step('alles wissen')
+
+  const quiet = problems.length
+  await sleep(4000)
+  assert.equal(await js('navigator.serviceWorker.controller'), null, 'installatie hoort eerst te mislukken')
+  delete broken['icons/maskable-512.png']
+  // vijf seconden wachttijd plus een volledige installatie: ruim de tijd geven
+  const since = Date.now()
+  while (await js('navigator.serviceWorker.controller === null') && Date.now() - since < 45000) await sleep(250)
+  assert.ok(await js('navigator.serviceWorker.controller !== null'), 'tweede poging na een mislukte installatie')
+  problems.splice(quiet, Infinity, ...problems.slice(quiet).filter(p => !/maskable-512|ERR_EMPTY_RESPONSE|ERR_CONNECTION|Failed to fetch.*at save \(.*sw\.js/.test(JSON.stringify(p))))
+  step(`mislukte offline-installatie wordt vanzelf herhaald (${Math.round((Date.now() - since) / 1000)} s)`)
 
   await click('Back-up terugzetten')
   await upload('#backup-file', wrongFile)

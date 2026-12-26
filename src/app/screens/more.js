@@ -138,6 +138,7 @@ export function moreScreen(app) {
       h('p', null, 'Je bestanden worden op dit apparaat gelezen, uitgerekend en bewaard. Zonder sleutel voor koersen stuurt de app niets weg.'),
       h('p', null, 'Zet je automatische koersen aan, dan ziet Alpha Vantage welke fondsen je opvraagt en je IP-adres, Twelve Data de ISIN-codes en Frankfurter de valuta\'s. Nooit je aantallen, bedragen of namen; de maker ziet niets.'),
       h('p', null, 'Tik je op "Zoek op bij Yahoo", dan opent de website van Yahoo. Die ziet welk fonds je opzoekt en je IP-adres, niet je aantallen of bedragen.'),
+      h('p', null, app.offline ? 'De app werkt ook zonder internet.' : 'De app is nog niet klaar voor gebruik zonder internet. Hij probeert dat vanzelf opnieuw.'),
       h('p', null, 'Wie dit apparaat kan ontgrendelen, kan je gegevens zien. De hostingpartij ziet dat de pagina bezocht wordt, niet wat erin staat.'),
       !app.demo && app.ui.persisted !== null && h('p', null, app.ui.persisted
         ? 'Je browser bewaart de gegevens blijvend.'

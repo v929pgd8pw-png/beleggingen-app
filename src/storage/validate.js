@@ -10,6 +10,7 @@ import { INDEXES } from '../app/etf.js'
 import { HOUSE_LIMITS, INCOME_KINDS } from '../app/household.js'
 import { ESTATE_LIMITS, MARRIAGE, WILLS } from '../app/estate.js'
 import { GIFT_LIMITS } from '../app/gift.js'
+import { GOAL_LIMITS, METHODS, PURPOSES } from '../app/goals.js'
 
 const fail = () => { throw new Error('ongeldige inhoud') }
 const check = ok => v => ok(v) ? v : fail()
@@ -140,6 +141,11 @@ const gift = obj({
   big: check(v => Number.isInteger(v) && v >= 0 && v <= ESTATE_LIMITS.kids), grow: bool,
 })
 
+const goal = obj({
+  id: str(60), name: str(GOAL_LIMITS.name), child: check(v => Number.isInteger(v) && v >= 0 && v < ESTATE_LIMITS.kids), amount: range(0, GIFT_LIMITS.amount), year,
+  purpose: oneOf(...Object.keys(PURPOSES)), born: optional(year), used: bool, method: optional(oneOf(...METHODS)),
+})
+
 const shape = obj({
   sources: list(source, LIMITS.sources),
   prices: list(price, 100000),
@@ -167,6 +173,8 @@ const shape = obj({
   estate: v => v == null ? null : estate(v),
   // ontbreekt in gegevens van vóór 0.17.0
   gift: v => v == null ? null : gift(v),
+  // ontbreekt in gegevens van vóór 0.18.0
+  goals: v => v === undefined ? [] : list(goal, GOAL_LIMITS.goals)(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

@@ -32,10 +32,10 @@ export function taxSettings({ tax }, estimatedDividend = 0) {
   }
 }
 
-/** Vaste groei: maandfactor (1+g)^(1/12), inleg aan het einde van elke maand. rate in procenten. */
-export function pathOf(start, years, rate, payment) {
+/** Vaste groei: maandfactor (1+g)^(1/12), inleg aan het einde van elke maand. rate in procenten. draws = opnames per maand of null. */
+export function pathOf(start, years, rate, payment, draws = null) {
   const factor = Math.pow(1 + rate / 100, 1 / 12), values = [start]
-  for (let n = 1; n <= 12 * years; n++) values.push(values[n - 1] * factor + payment)
+  for (let n = 1; n <= 12 * years; n++) { const v = values[n - 1] * factor + payment; values.push(draws?.[n] ? Math.max(0, v - draws[n]) : v) }
   return values
 }
 
@@ -60,26 +60,32 @@ export const percentile = (ordered, q) => {
  * Monte Carlo met n paden. annual in procenten, vol als fractie.
  * paths per kwartaal: 0 P10, 1 P50, 2 P90, 3 start + inleg, 4 P25, 5 P75.
  * loss = aandeel paden met eindkapitaal onder start + totale inleg. cushion = zeker rendement ernaast (spaarrente).
+ * draws = opnames per maand voor grote uitgaven; dan ook broke = aandeel paden waarin daar te weinig voor was.
  */
-export function simulate({ start, years, pay, vol, annual, run = 0, n = 5000, cushion = 0 }) {
+export function simulate({ start, years, pay, vol, annual, run = 0, n = 5000, cushion = 0, draws = null }) {
   validate({ start, annual, vol, pay })
   const rand = generator(run)
   const capital = new Float64Array(n).fill(start), drift = Math.log1p(annual / 100) / 12, sigma = vol / Math.sqrt(12)
-  const paths = Array.from({ length: 6 }, () => [start])
+  const paths = Array.from({ length: 6 }, () => [start]), failed = draws && new Uint8Array(n)
+  let drawn = 0
   for (let month = 1; month <= years * 12; month++) {
     for (let k = 0; k < n; k += 2) {
       const radius = Math.sqrt(-2 * Math.log(rand())) * sigma, angle = 2 * Math.PI * rand()
       capital[k] = capital[k] * Math.exp(drift + radius * Math.cos(angle)) + pay
       if (k + 1 < n) capital[k + 1] = capital[k + 1] * Math.exp(drift + radius * Math.sin(angle)) + pay
     }
+    if (draws?.[month]) {
+      drawn += draws[month]
+      for (let k = 0; k < n; k++) { if (capital[k] < draws[month] - 0.005) failed[k] = 1; capital[k] = Math.max(0, capital[k] - draws[month]) }
+    }
     if (month % 3 === 0) {
       const ordered = capital.slice().sort()
-      ;[.1, .5, .9, null, .25, .75].forEach((q, j) => paths[j].push(q === null ? start + pay * month : percentile(ordered, q)))
+      ;[.1, .5, .9, null, .25, .75].forEach((q, j) => paths[j].push(q === null ? start + pay * month - drawn : percentile(ordered, q)))
     }
   }
   let below = 0
-  for (const v of capital) if (v + cushion < start + pay * years * 12 - .00001) below++
-  return { paths, loss: below / n }
+  for (const v of capital) if (v + cushion < start + pay * years * 12 - drawn - .00001) below++
+  return { paths, loss: below / n, ...draws && { broke: failed.reduce((t, v) => t + v, 0) / n } }
 }
 
 const persons = t => t.partner ? 2 : 1
@@ -127,15 +133,16 @@ export function netPath(start, years, rate, pay, opts = {}) {
   return { values, paid, latent, added }
 }
 
-/** Monte Carlo met belasting en inflatie; P10, P50, P90 per kwartaal. */
-export function netSimulate({ start, years, pay, vol, annual, run = 0, n = 5000, tax = null, startYear = 2027, inflation = 0, index = false, indexRate = inflation, save = null, taxOf = null }) {
+/** Monte Carlo met belasting en inflatie; P10, P50, P90 per kwartaal. costs = grote uitgaven per maand (alleen samen met save): eerst van betaalgeld, dan spaargeld, dan beleggingen. */
+export function netSimulate({ start, years, pay, vol, annual, run = 0, n = 5000, tax = null, startYear = 2027, inflation = 0, index = false, indexRate = inflation, save = null, taxOf = null, costs = null }) {
   const rand = generator(run)
   const capital = new Float64Array(n).fill(start), v0 = new Float64Array(n).fill(start), shock = new Float64Array(n)
   const drift = Math.log1p(annual / 100) / 12, sigma = vol / Math.sqrt(12), paths = [0, 1, 2].map(() => [start + (save ? save.start + save.fixed : 0)])
   // spaargeld verschilt alleen per pad als de belasting ervan betaald moet worden
   const saved = save && new Float64Array(n).fill(save.start), saved0 = save && saved.slice(), saveFactor = save && Math.pow(1 + save.rate / 100, 1 / 12)
   const interest = save && new Float64Array(n)
-  let inYear = 0
+  const out = costs && new Float64Array(n), gain = costs && new Float64Array(n)
+  let inYear = 0, fixed = save?.fixed ?? 0, fixed0 = fixed, basis = null
   for (let month = 1; month <= years * 12; month++) {
     const c = contribution(pay, index, indexRate, month), year = startYear + Math.floor((month - 1) / 12)
     inYear += c
@@ -144,23 +151,38 @@ export function netSimulate({ start, years, pay, vol, annual, run = 0, n = 5000,
       shock[k] = radius * Math.cos(angle)
       if (k + 1 < n) shock[k + 1] = radius * Math.sin(angle)
     }
+    if (costs && tax && !basis && year >= tax.start_nieuw) basis = capital.slice() // aanname: waarde bij invoering is de kostprijs
     for (let k = 0; k < n; k++) capital[k] = capital[k] * Math.exp(drift + shock[k]) + c
+    if (basis) for (let k = 0; k < n; k++) basis[k] += c
     if (save) {
       const d = contribution(save.pay, index, indexRate, month)
       for (let k = 0; k < n; k++) { interest[k] += saved[k] * (saveFactor - 1); saved[k] = saved[k] * saveFactor + d }
     }
+    if (costs?.[month]) {
+      const own = Math.min(Math.max(0, fixed), costs[month]), rest = costs[month] - own
+      fixed -= own
+      for (let k = 0; k < n; k++) {
+        const s = Math.min(saved[k], rest), w = Math.min(capital[k], rest - s)
+        saved[k] -= s
+        if (basis && w > 0) { const cost = basis[k] * w / capital[k]; gain[k] += w - cost; basis[k] -= cost }
+        capital[k] -= w; out[k] += w
+      }
+    }
     if (month % 12 === 0) {
       if (tax && save) for (let k = 0; k < n; k++) {
-        const due = taxOf(year, v0[k], capital[k], inYear, saved0[k] + Math.max(0, save.fixed), interest[k], tax), first = Math.min(capital[k], due)
+        const due = taxOf(year, v0[k], capital[k], costs ? inYear - out[k] : inYear, saved0[k] + Math.max(0, fixed0), interest[k], tax, costs ? gain[k] : 0), first = Math.min(capital[k], due)
+        if (basis) basis[k] += Math.max(0, v0[k] * (tax.dividendrendement || 0) / 100 - first) // herbelegd dividend
         capital[k] -= first
         saved[k] -= Math.min(saved[k], due - first)
       }
       else if (tax) for (let k = 0; k < n; k++) capital[k] -= Math.min(capital[k], yearTax(year, v0[k], capital[k], inYear, tax))
       v0.set(capital); inYear = 0
+      fixed0 = fixed
       if (save) { saved0.set(saved); interest.fill(0) }
+      if (costs) { out.fill(0); gain.fill(0) }
     }
     if (month % 3 === 0) {
-      const ordered = (save ? capital.map((v, k) => v + saved[k] + save.fixed) : capital.slice()).sort(), d = deflator(inflation, month)
+      const ordered = (save ? capital.map((v, k) => v + saved[k] + fixed) : capital.slice()).sort(), d = deflator(inflation, month)
       ;[.1, .5, .9].forEach((q, j) => paths[j].push(percentile(ordered, q) / d))
     }
   }

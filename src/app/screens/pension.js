@@ -15,6 +15,7 @@ import {
 import { controls, simulation } from './controls.js'
 import { model } from './growth.js'
 import { intakePicker, intakeReview } from './intake.js'
+import { extrasEditor } from './extras.js'
 
 export const percent = v => v.toFixed(2).replace('.', ',') + '%'
 const MONTH = new Intl.DateTimeFormat('nl-NL', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -66,21 +67,7 @@ async function saveIncome(app, house) {
   app.say('income', 'Inkomen bewaard.')
 }
 
-async function saveExtra(app, house, first) {
-  const bad = text => app.say('extra', text, true), name = draft(app, 'pen.ext.name').trim().slice(0, HOUSE_LIMITS.name)
-  const amount = parseAmount(draft(app, 'pen.ext.amount')), year = Number(draft(app, 'pen.ext.year'))
-  if (!name) return bad('Geef de uitgave een naam.')
-  if (amount.error) return bad(`Bedrag: ${amount.error}`)
-  if (amount.value > HOUSE_LIMITS.amount) return bad('Dit bedrag is te hoog.')
-  if (!Number.isInteger(year) || year < Math.floor(first / 12) || year > 2150) return bad(`Kies een jaar vanaf ${Math.floor(first / 12)}.`)
-  if (house.extras.length >= HOUSE_LIMITS.extras) return bad('Er passen niet meer uitgaven bij.')
-  if (await change(app, now => ({ extras: [...now.extras, { id: crypto.randomUUID(), name, amount: amount.value, year }].sort((a, b) => a.year - b.year) }))) {
-    forget(app, 'pen.ext.')
-    app.say('extra', 'Uitgave bewaard.')
-  }
-}
-
-const select = (app, key, label, value, options) => h('div', { class: 'field' }, h('label', { for: 'f-' + key.replaceAll('.', '-') }, label),
+export const select = (app, key, label, value, options) => h('div', { class: 'field' }, h('label', { for: 'f-' + key.replaceAll('.', '-') }, label),
   h('select', { id: 'f-' + key.replaceAll('.', '-'), value: draft(app, key, value), onchange: e => { app.ui.drafts[key] = e.target.value; app.refresh() } },
     options.map(([v, text]) => h('option', { value: v }, text))))
 
@@ -130,7 +117,8 @@ function incomeCard(app, house, { whole, hidden }) {
     message(app, 'income'))
 }
 
-function spendCard(app, house, { number, whole }, first) {
+function spendCard(app, house, ui, first) {
+  const { number, whole } = ui
   const save = patch => change(app, patch), total = spending(house)
   return card('Uitgaven',
     h('p', null, 'Wat geven jullie per maand uit? Tel sparen en overboekingen naar eigen rekeningen niet mee.'),
@@ -138,15 +126,7 @@ function spendCard(app, house, { number, whole }, first) {
     number('pen-living', 'Overige uitgaven per maand (euro)', house.living, 1e6, v => save({ living: v }), { secret: true, hint: 'Boodschappen, auto, uit eten, vakanties, cadeaus. Verdeel vakanties over twaalf maanden.' }),
     (house.fixed != null || house.living != null) && h('p', null, 'Samen: ', h('strong', null, `${whole(total)} per maand`), `, ${whole(total * 12)} per jaar.`),
     h('details', { open: !!app.ui.open.penextra, ontoggle: e => { app.ui.open.penextra = e.target.open } }, h('summary', null, `Grote eenmalige uitgaven${house.extras.length ? ` (${house.extras.length})` : ''}`),
-      h('p', { class: 'hint' }, 'Bijvoorbeeld een auto of een verbouwing, in prijzen van nu.'),
-      house.extras.length > 0 && h('ul', { class: 'lines' }, house.extras.map(e => h('li', null, h('span', null, `${e.name}, ${e.year}`), h('strong', null, whole(e.amount)),
-        button('Wis', () => change(app, now => ({ extras: now.extras.filter(x => x.id !== e.id) })), '', { 'aria-label': `Wis ${e.name}` })))),
-      form(() => saveExtra(app, house, first),
-        field(app, 'pen.ext.name', 'Waarvoor', { maxlength: HOUSE_LIMITS.name }),
-        field(app, 'pen.ext.amount', 'Eenmalig bedrag (euro)', { decimal: true, maxlength: 20 }),
-        field(app, 'pen.ext.year', 'In welk jaar', { decimal: true, maxlength: 4 }),
-        submit('Uitgave toevoegen')),
-      message(app, 'extra')))
+      extrasEditor(app, ui, Math.floor(first / 12))))
 }
 
 /** Uitgangspunten die Pensioen en Overlijden delen. step = wat er nog ingevuld moet worden, anders null. */

@@ -41,11 +41,41 @@ export const addSavings = (path, save, years, step) => {
 }
 
 /**
+ * Grote eenmalige uitgaven per maand vanaf asOf (jjjj-mm-dd), midden in het gekozen jaar of zo snel mogelijk.
+ * Bedragen zijn in prijzen van nu en stijgen mee met de inflatie. null = geen uitgaven binnen de looptijd.
+ */
+export function costsByMonth(extras, asOf, years, inflation) {
+  const from = Number(asOf.slice(0, 4)) * 12 + Number(asOf.slice(5, 7)) - 1, costs = new Float64Array(12 * years + 1)
+  for (const e of extras) {
+    if (e.year < Math.floor(from / 12)) continue
+    const n = Math.max(1, e.year * 12 + 6 - from)
+    if (n <= 12 * years) costs[n] += e.amount * Math.pow(1 + inflation / 100, n / 12)
+  }
+  return costs.some(v => v > 0) ? costs : null
+}
+
+/** Beleggingen, spaargeld en betaalgeld per maand bij vast rendement, zonder belasting. draws = wat de beleggingen moeten bijdragen aan costs. */
+export function splitPath({ start, years, rate, pay, save = NO_SAVINGS, costs = null }) {
+  const factor = Math.pow(1 + save.rate / 100, 1 / 12), saved = [save.start], fixed = [save.fixed], draws = costs && new Float64Array(12 * years + 1)
+  for (let n = 1; n <= 12 * years; n++) {
+    let s = saved[n - 1] * factor + save.pay, c = fixed[n - 1], left = costs?.[n] ?? 0
+    if (left > 0) {
+      const own = Math.min(Math.max(0, c), left), w = Math.min(s, left - own)
+      c -= own; s -= w; draws[n] = left - own - w
+    }
+    saved.push(s); fixed.push(c)
+  }
+  const invest = pathOf(start, years, rate, pay, draws)
+  return { invest, saved, fixed, draws, total: invest.map((v, i) => v + saved[i] + fixed[i]) }
+}
+
+/**
  * Jaarbelasting over alles samen. Beleggingen: v0 op 1 januari, v1 op 31 december, added = inleg.
  * s0 = spaargeld en betaalrekeningen op 1 januari, interest = rente in het jaar. De vrijstelling geldt voor het geheel.
+ * gain = koerswinst bij verkoop in het jaar (alleen nieuw stelsel).
  */
-export function wealthTax(year, v0, v1, added, s0, interest, t) {
-  if (year >= t.start_nieuw) return resultTax(v0 * (t.dividendrendement || 0) / 100 + interest, t)
+export function wealthTax(year, v0, v1, added, s0, interest, t, gain = 0) {
+  if (year >= t.start_nieuw) return resultTax(v0 * (t.dividendrendement || 0) / 100 + interest + gain, t)
   const total = v0 + s0
   if (total <= 0) return 0
   const forfait = Math.max(0, total - allowance(t)) * ((v0 * t.forfait + s0 * SAVINGS_FORFAIT) / total) / 100
@@ -57,37 +87,43 @@ const grow = (index, rate, month) => index ? Math.pow(1 + rate / 100, Math.floor
 
 /** Als netPath, met spaargeld. Belasting gaat van de beleggingen af en pas als die op zijn van het spaargeld. */
 export function wealthPath(start, years, rate, pay, save = NO_SAVINGS, opts = {}) {
-  const { tax = null, startYear = 2027, inflation = 0, index = false, indexRate = inflation } = opts
+  const { tax = null, startYear = 2027, inflation = 0, index = false, indexRate = inflation, costs = null } = opts
   const factor = Math.pow(1 + rate / 100, 1 / 12), saveFactor = Math.pow(1 + save.rate / 100, 1 / 12), values = [start + save.start + save.fixed]
-  let v = start, s = save.start, v0 = v, s0 = s, inYear = 0, interest = 0, paid = 0, added = 0, basis = null
+  let v = start, s = save.start, v0 = v, s0 = s, inYear = 0, interest = 0, paid = 0, added = 0, basis = null, fixed = save.fixed, fixed0 = fixed, gain = 0, short = 0
   for (let n = 1; n <= 12 * years; n++) {
     const year = startYear + Math.floor((n - 1) / 12), g = grow(index, indexRate, n), c = pay * g, d = save.pay * g
     if (tax && basis === null && year >= tax.start_nieuw) basis = v // aanname: waarde bij invoering is de kostprijs
     interest += s * (saveFactor - 1)
     v = v * factor + c; s = s * saveFactor + d; inYear += c; added += c + d
     if (basis !== null) basis += c
+    if (costs?.[n]) {
+      const own = Math.min(Math.max(0, fixed), costs[n]), w = Math.min(s, costs[n] - own), sell = Math.min(v, costs[n] - own - w)
+      fixed -= own; s -= w; short += (costs[n] - own - w - sell) / deflator(inflation, n)
+      if (basis !== null && sell > 0) { const cost = basis * sell / v; gain += sell - cost; basis -= cost }
+      v -= sell; inYear -= sell
+    }
     if (n % 12 === 0) {
       if (tax) {
-        const due = wealthTax(year, v0, v, inYear, s0 + Math.max(0, save.fixed), interest, tax)
+        const due = wealthTax(year, v0, v, inYear, s0 + Math.max(0, fixed0), interest, tax, gain)
         const first = Math.min(v, due), second = Math.min(s, due - first)
         v -= first; s -= second; paid += first + second
         if (basis !== null) basis += Math.max(0, v0 * (tax.dividendrendement || 0) / 100 - first) // herbelegd dividend
       }
-      v0 = v; s0 = s; inYear = 0; interest = 0
+      v0 = v; s0 = s; fixed0 = fixed; inYear = 0; interest = 0; gain = 0
     }
-    values.push((v + s + save.fixed) / deflator(inflation, n))
+    values.push((v + s + fixed) / deflator(inflation, n))
   }
   const latent = basis === null ? 0 : resultTax(v - basis, tax) / deflator(inflation, 12 * years)
-  return { values, paid, latent, added }
+  return { values, paid, latent, added, short }
 }
 
 /** Als buildUp, met spaargeld. */
-export function wealthBuildUp({ start, years, pay, rate, ter, tax, startYear, inflation, index, save }) {
-  const base = { startYear, index, indexRate: inflation }, end = r => r.values.at(-1)
+export function wealthBuildUp({ start, years, pay, rate, ter, tax, startYear, inflation, index, save, costs = null }) {
+  const base = { startYear, index, indexRate: inflation, costs }, end = r => r.values.at(-1)
   const run = (r, more) => wealthPath(start, years, r, pay, save, { ...base, ...more })
   const gross = run(rate + ter), afterCost = run(rate), taxed = run(rate, { tax }), real = run(rate, { tax, inflation })
   return {
     gross: end(gross), costs: end(gross) - end(afterCost), tax: end(afterCost) - end(taxed),
-    inflation: end(taxed) - end(real), net: end(real), paid: taxed.paid, latent: real.latent, added: real.added,
+    inflation: end(taxed) - end(real), net: end(real), paid: taxed.paid, latent: real.latent, added: real.added, short: real.short,
   }
 }

@@ -1,2 +1,2 @@
 // Enige plek voor het versienummer; ook de service worker leest dit bestand.
-self.APP_VERSION = '0.17.1'
+self.APP_VERSION = '0.18.0'

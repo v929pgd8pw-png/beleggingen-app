@@ -105,6 +105,8 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Schenken (`src/app/gift.js`, vrijstellingen in `GIFT`): zelfde verloop als bij Overlijden, met en zonder schenkingen in januari. Het kind
   betaalt de belasting. Binnen 180 dagen voor een overlijden blijft een schenking in het vermogen. De kans dat de ouders genoeg
   overhouden staat bovenaan; schenken op papier zit er bewust niet in.
+- Schenkdoelen (`src/app/goals.js`): per doel alles ineens, spreiden en de eenmalige vrijstelling naast elkaar; standaard de minste belasting.
+- Grote eenmalige uitgaven (`src/app/screens/extras.js`): één lijst in `household.extras` voor alle onderdelen van Projectie.
 - Projectie met spaargeld (`src/app/savings.js`): vaste rente, inleg per maand, geen schommeling. Box 3 rekent met één
   vrijstelling over alles, een forfait van 1,28% op spaargeld (voorlopig 2026) en in het nieuwe stelsel jaarlijks belaste rente.
   Belasting gaat eerst van de beleggingen af. Zonder spaargeld zijn de uitkomsten gelijk aan het dashboard.

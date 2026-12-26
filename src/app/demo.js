@@ -121,6 +121,7 @@ export function demoState(today = localDate()) {
   }
   data.estate = { ...defaultEstate(), kids: 2, home: 350000, mortgage: 60000, pensions: [{ before: [3000, 3000], after: [4200, 4200] }, { before: [0, 0], after: [0, 0] }] }
   data.gift = { ...defaultGift(), yearly: 500 }
+  data.goals = [{ id: 'demo-g1', name: 'Verbouwing huis', child: 0, amount: 12000, year: year + 2, purpose: 'free', born: year - 33, used: false, method: null }]
   data.invest = { inleg: '500', minOrder: '' }
   return state
 }

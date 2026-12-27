@@ -4,8 +4,12 @@
  */
 import { h } from './dom.js'
 import { validIsin } from './format.js'
+import { CREDIT } from '../prices/pack.js'
 
 const LOOKUP = 'https://finance.yahoo.com/lookup/?s='
+
+/** Verplichte bronvermelding bij koersen uit het pakket. */
+export const credit = app => app.data.market?.prices.length ? h('p', { class: 'hint credit' }, `Koersen: ${CREDIT}.`) : null
 
 export const quoteUrl = isin => validIsin(isin) ? LOOKUP + encodeURIComponent(isin) : null
 

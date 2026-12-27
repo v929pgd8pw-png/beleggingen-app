@@ -30,7 +30,7 @@ test('precachelijst klopt met de bestanden en alle imports', () => {
 test('CSP in pagina en headers, zonder unsafe', () => {
   const meta = read('index.html').match(/Content-Security-Policy" content="([^"]+)"/)[1]
   const headers = securityHeaders(), csp = headers['Content-Security-Policy']
-  for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self' https://www.alphavantage.co https://api.twelvedata.com https://api.frankfurter.dev", "manifest-src 'self'", "worker-src 'self'", "form-action 'none'", "base-uri 'none'"]) {
+  for (const rule of ["default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:", "connect-src 'self' https://www.alphavantage.co https://api.twelvedata.com https://api.frankfurter.dev https://raw.githubusercontent.com", "manifest-src 'self'", "worker-src 'self'", "form-action 'none'", "base-uri 'none'"]) {
     assert.ok(meta.split('; ').includes(rule), rule)
     assert.ok(csp.split('; ').includes(rule), rule)
   }
@@ -46,6 +46,7 @@ const URLS = {
   'src/app/quotes.js': ['https://finance.yahoo.com/lookup/?s='],
   'src/prices/alphavantage.js': ['https://www.alphavantage.co/query', 'https://www.alphavantage.co/support/#api-key'],
   'src/prices/symbols.js': ['https://api.twelvedata.com/symbol_search'],
+  'src/prices/pack.js': ['https://raw.githubusercontent.com/v929pgd8pw-png/beleggingen-app/koersen/prices.json'],
   'src/prices/fx.js': ['https://api.frankfurter.dev/v1/'],
 }
 

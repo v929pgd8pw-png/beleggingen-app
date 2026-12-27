@@ -23,7 +23,7 @@ node scripts/sources-smoke.mjs <bestanden...>   # inlezen en combineren, alleen 
 - Rendement per bron en per positie (`src/app/yields.js`): MWR per kalenderjaar en over de looptijd. Spaargeld rekent met ingevulde
   rente; Auréus-fondsen met het resultaat per fonds in het rapport (beide een benadering, gemarkeerd met ≈).
 - Grafieken (`src/app/chart.js`): ronde aswaarden en een afleesregel (aanraken, muis of pijltjestoetsen).
-- `src/prices/` automatische weekkoersen (alleen met een eigen sleutel). Dit is de enige map die iets opvraagt.
+- `src/prices/` dagkoersen uit het koerspakket (`pack.js`, pas na aanzetten) en weekkoersen met een eigen sleutel. Dit is de enige map die iets opvraagt.
 - Projectie (`src/app/projection.js`): vaste scenario's of Monte Carlo, netto na kosten, box 3 en inflatie. Standaard je eigen
   MWR en de volatiliteit uit de maandrendementen van alle rekeningen samen (minstens 6 maanden). Instellingen zitten
   in de gegevens en de back-up (schema 3: meerdere rekeningen; gegevens en back-ups van schema 1 en 2 worden omgezet). Een back-up van
@@ -85,7 +85,9 @@ hem in elke nieuwe kloon ook aan vóór het vastleggen: `git config core.hooksPa
 - Bedrijfsgebeurtenissen (split, fusie, ISIN-wijziging) worden niet verwerkt en blokkeren de cijfers.
 - Inhoud van ETF's (`src/app/etf.js`, `src/prices/profile.js`): de gebruiker kiest per fonds een index; bedrijven en sectoren komen van een
   Amerikaanse ETF op dezelfde soort index en heten overal een benadering. Landen geeft de dienst niet.
-- Koersen: zelf invullen, of automatisch met een eigen sleutel van Alpha Vantage. Een automatisch gekozen symbool telt
+- Koerspakket: `.github/workflows/prices.yml` maakt op werkdagen één bestand met koersen (`scripts/price-pack.mjs`, bron Sparcero, geheim
+  `SPARCERO_KEY`) en zet het op de tak `koersen`. Iedereen haalt hetzelfde bestand op; de app zoekt lokaal de eigen fondsen op. Bronvermelding is verplicht.
+- Koersen: zelf invullen, uit het koerspakket, of weekkoersen met een eigen sleutel van Alpha Vantage. Een automatisch gekozen symbool telt
   pas na bevestiging. Koersen die meer dan 40% van je eigen transactieprijs afwijken, of die bij een splitsing horen die
   niet in je bestand staat, worden niet gebruikt. Een eigen koers gaat altijd voor. Yahoo wordt niet automatisch bevraagd.
 - Banksaldo's vul je zelf in (`src/app/bank.js`). Ze tellen mee in het totale vermogen en de projectie, niet in rendement of

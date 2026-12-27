@@ -157,7 +157,7 @@ async function widths(name) {
 }
 
 // ---- verzonnen koersdiensten ----
-const SERVICES = ['www.alphavantage.co', 'api.twelvedata.com', 'api.frankfurter.dev']
+const SERVICES = ['www.alphavantage.co', 'api.twelvedata.com', 'api.frankfurter.dev', 'raw.githubusercontent.com']
 const KEY = 'PROEFSLEUTEL123'
 const PRICES = [88, 33, 55]
 function weeks(close) {
@@ -173,6 +173,8 @@ function stub(u) {
     const i = DEMO_FUNDS.findIndex(f => f.isin === u.searchParams.get('symbol'))
     return { data: i < 0 ? [] : [{ symbol: `DEMO${i}`, instrument_name: DEMO_FUNDS[i].name, mic_code: 'XETR', currency: 'EUR', instrument_type: 'ETF' }] }
   }
+  // één fonds staat bewust niet in het pakket
+  if (u.hostname === 'raw.githubusercontent.com') return { version: 1, source: 'Market data by Sparcero', at: today, rates: { USD: 1.2 }, groups: { [`EUR|XETR|${today}`]: [DEMO_FUNDS[0].isin, PRICES[0], DEMO_FUNDS[1].isin, PRICES[1], 'IE00B4L5Y983', 100] } }
   if (u.hostname === 'api.frankfurter.dev') return { base: 'EUR', rates: {} }
   const symbol = u.searchParams.get('symbol')
   if (u.searchParams.get('function') === 'ETF_PROFILE') return {
@@ -1135,6 +1137,21 @@ try {
   assert.deepEqual(requests.filter(r => SERVICES.some(h => r.url.includes(h))), [], 'niets opgevraagd zonder sleutel')
   await click('Koersen ophalen')
   await see('Vraag een gratis sleutel aan')
+  await widths('koersen-uit')
+  await js(`document.getElementById('market-on').click()`)
+  await see('2 van je 3 fondsen hebben een koers.')
+  await see('Market data by Sparcero')
+  await js(`document.getElementById('market-missing').open = true`)
+  await see(DEMO_FUNDS[2].name)
+  await widths('koersen-pakket')
+  const packs = () => requests.filter(r => r.url.startsWith('https://raw.githubusercontent.com/'))
+  assert.deepEqual(packs().map(r => [r.method, r.body ?? null, r.url]), [['GET', null, 'https://raw.githubusercontent.com/v929pgd8pw-png/beleggingen-app/koersen/prices.json']])
+  await reload()
+  await sleep(1200)
+  assert.equal(packs().length, 1, 'pakket hooguit een keer per dag')
+  await click('Meer')
+  await click('Koersen')
+  await see('2 van je 3 fondsen hebben een koers.')
   assert.equal(await js(`document.getElementById('f-quotes-key').type`), 'password')
   await widths('koersen-zonder-sleutel')
   await type('Je sleutel', KEY)
@@ -1203,7 +1220,7 @@ try {
   step('datums, vergelijking, bedrijven, verdeling en rekeningbeheer')
 
   const calls = requests.filter(r => SERVICES.some(h => r.url.startsWith(`https://${h}/`)))
-  const allowed = { 'www.alphavantage.co': 'apikey,function,symbol', 'api.twelvedata.com': 'symbol' }
+  const allowed = { 'www.alphavantage.co': 'apikey,function,symbol', 'api.twelvedata.com': 'symbol', 'raw.githubusercontent.com': '' }
   for (const { url, method, body } of calls) {
     const u = new URL(url), params = [...u.searchParams].filter(([k]) => k !== 'apikey')
     assert.ok(method === 'GET' && !body, url)

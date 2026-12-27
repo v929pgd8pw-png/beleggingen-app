@@ -1,4 +1,5 @@
 /** Overzicht van meerdere rekeningen, de cijfers die Auréus zelf meldt en de datums van stortingen. */
+import { credit } from '../quotes.js'
 import { h, button, card } from '../dom.js'
 import { date, pct, num, parseAmount, isDate, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
@@ -59,7 +60,8 @@ export function combinedOverview(app, o) {
         h('div', null, h('strong', null, p.name || p.key), h('p', { class: 'hint' },
           [p.account, p.quantity != null && `${num(p.quantity)} stuks`, p.price_date && date(p.price_date)].filter(Boolean).join(' · '))),
         h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share)))))),
-      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
+      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import'))),
+      credit(app)),
     addAccountCard(app),
     wealthOffer(app),
   ]

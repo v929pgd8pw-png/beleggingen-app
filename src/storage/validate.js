@@ -2,7 +2,7 @@
 import { validateGroups } from '../engine/allocation.js'
 import { isDate, validIsin } from '../app/format.js'
 import { defaultForecast, HORIZONS, RATE_MIN, RATE_MAX } from '../app/projection.js'
-import { upgradeData } from './upgrade.js'
+import { emptyMarket, upgradeData } from './upgrade.js'
 import { LIMITS } from '../app/accounts.js'
 import { MAX_SUM, NONE, REGIONS, SECTORS } from '../app/spread.js'
 import { BANK_LIMITS, BANK_TYPES } from '../app/bank.js'
@@ -186,6 +186,11 @@ const shape = obj({
   kinds: v => v === undefined ? {} : map(str(300), oneOf(...Object.keys(KINDS)), MIX_LIMITS.kinds)(v),
   // later, from, until en cost ontbreken in gegevens van vóór 0.20.0
   mix: v => v == null ? null : plain(v) ? mix({ ...defaultMix(), ...v }) : fail(),
+  // ontbreekt in gegevens van vóór 0.21.0
+  market: v => v === undefined ? emptyMarket() : obj({
+    auto: bool, day: check(v => v === '' || isDate(v)), at: check(v => v === '' || isDate(v)),
+    prices: list(obj({ isin, date, price: positive, currency: check(c => typeof c === 'string' && /^[A-Z]{3}$/.test(c)), rate: positive }), 50000),
+  })(v),
   // ontbreekt in gegevens van vóór 0.7.0
   bank: v => v === undefined ? [] : list(bank, BANK_LIMITS.accounts)(v),
 })

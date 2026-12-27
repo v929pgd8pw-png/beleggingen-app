@@ -12,7 +12,7 @@ const FILES = [
   'src/app/screens/start.js', 'src/app/screens/overview.js', 'src/app/screens/update.js', 'src/app/screens/groups.js',
   'src/app/screens/projection.js', 'src/app/screens/growth.js', 'src/app/screens/pension.js', 'src/app/screens/controls.js', 'src/app/household.js', 'src/app/rules.js', 'src/app/screens/more.js', 'src/app/screens/compare.js',
   'src/app/screens/accounts.js', 'src/app/screens/companies.js', 'src/app/screens/prices.js', 'src/app/accounts.js',
-  'src/prices/alphavantage.js', 'src/prices/fx.js', 'src/prices/symbols.js', 'src/prices/update.js',
+  'src/prices/alphavantage.js', 'src/prices/fx.js', 'src/prices/symbols.js', 'src/prices/update.js', 'src/prices/pack.js',
   'src/storage/upgrade.js',
   'src/storage/db.js', 'src/storage/validate.js', 'src/storage/backup.js',
   'src/import/csv.js', 'src/import/degiro.js', 'src/import/pdf.js', 'src/import/aureus.js', 'src/import/pension.js', 'src/import/ing.js', 'src/app/intake.js', 'src/app/estate.js', 'src/app/gift.js', 'src/app/goals.js', 'src/app/mix.js', 'src/app/screens/mix.js', 'src/app/screens/glide.js', 'src/app/screens/extras.js', 'src/app/screens/goals.js', 'src/app/screens/gift.js', 'src/app/screens/death.js', 'src/app/spending.js', 'src/app/screens/intake.js',

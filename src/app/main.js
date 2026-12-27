@@ -16,7 +16,7 @@ import { projectionScreen } from './screens/projection.js'
 import { moreScreen, restoreScreen } from './screens/more.js'
 import { datesScreen } from './screens/accounts.js'
 import { wealthScreen } from './screens/wealth.js'
-import { quotesScreen, fetchQuotes } from './screens/prices.js'
+import { quotesScreen, fetchMarket, fetchQuotes } from './screens/prices.js'
 
 const TABS = [
   ['overview', 'Overzicht', 'home', overviewScreen], ['history', 'Historie', 'history', historyScreen],
@@ -46,7 +46,7 @@ export const app = {
   /** De sleutel staat los van de gegevens; in het voorbeeld is er geen. */
   getKey: () => store.getKey(),
   async setKey(key) { await store.setKey(key); this.ui.hasKey = !!key },
-  autoQuotes: () => fetchQuotes(app, { auto: true }).catch(() => {}),
+  autoQuotes: (fresh = false) => Promise.all([fetchMarket(app, { auto: true, fresh }), fetchQuotes(app, { auto: true })]).catch(() => {}),
   refresh: () => render(),
   money(x) { return money(x, this.state.meta.hide) },
 

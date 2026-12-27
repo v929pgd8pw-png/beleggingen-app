@@ -9,14 +9,15 @@ import { combine, monthlyPortfolio, degiroAccount, aureusAccount, aureusSummary,
 import { exposures, normalise } from '../engine/companies.js'
 import { addFile, CASH_NAME } from './accounts.js'
 import { mergePrices, SOURCE } from '../prices/update.js'
+import { addMarket, select } from '../prices/pack.js'
 import { sameName } from '../prices/symbols.js'
-import { emptyQuotes } from '../storage/upgrade.js'
+import { emptyMarket, emptyQuotes } from '../storage/upgrade.js'
 
 export { makeImport } from './accounts.js'
 
 export const emptyData = () => ({
   sources: [], prices: [], totals: [], groups: [], exclude: [], funds: [], invest: { inleg: '', minOrder: '' }, forecast: defaultForecast(),
-  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} }, household: null, estate: null, gift: null, goals: [], kinds: {}, mix: null,
+  symbols: {}, benchmark: [], quotes: emptyQuotes(), types: {}, bank: [], splits: {}, etf: { picks: {}, profiles: {} }, household: null, estate: null, gift: null, goals: [], kinds: {}, mix: null, market: emptyMarket(),
 })
 export const emptyState = () => ({ schema: 3, revision: '', data: emptyData(), meta: { changedAt: '', backupAt: '', dismissedAt: '', hide: false, hintDismissed: false } })
 
@@ -75,12 +76,16 @@ function findProblems(data) {
     trades.get(a.isin).push([dayNumber(a.date), a.valueInBaseCurrency / a.quantity])
   }
   const between = (isin, x, y) => data.quotes.splits.some(s => s.isin === isin && dayNumber(s.date) > Math.min(x, y) && dayNumber(s.date) <= Math.max(x, y))
-  const wrong = new Set()
-  for (const p of data.prices) {
-    if (p.source !== SOURCE || wrong.has(p.isin)) continue
-    const eur = priceInEur(p), day = dayNumber(p.date)
-    if (trades.get(p.isin)?.some(([d, unit]) => Math.abs(d - day) <= NEAR_DAYS && unit > 0 && !between(p.isin, d, day) && Math.abs(eur / unit - 1) > MAX_DEVIATION)) wrong.add(p.isin)
+  const deviating = list => {
+    const wrong = new Set()
+    for (const p of list) {
+      if (wrong.has(p.isin)) continue
+      const eur = priceInEur(p), day = dayNumber(p.date)
+      if (trades.get(p.isin)?.some(([d, unit]) => Math.abs(d - day) <= NEAR_DAYS && unit > 0 && !between(p.isin, d, day) && Math.abs(eur / unit - 1) > MAX_DEVIATION)) wrong.add(p.isin)
+    }
+    return wrong
   }
+  const wrong = deviating(data.prices.filter(p => p.source === SOURCE)), wrongMarket = deviating(data.market?.prices ?? [])
   const splits = []
   for (const s of data.quotes.splits) {
     // per rekening: zit de splitsing in de transacties, of hield je het fonds op dat moment?
@@ -94,17 +99,19 @@ function findProblems(data) {
     }
     if (unexplained) splits.push({ ...s, held })
   }
-  return { wrong, splits }
+  return { wrong, wrongMarket, splits }
 }
 
-/** Eigen koersen plus koersen van bevestigde symbolen die de controles doorstaan. */
+/** Eigen koersen, koersen van bevestigde symbolen en koersen uit het pakket (op ISIN, dus zonder bevestiging) die de controles doorstaan. */
 export function usablePrices(data) {
-  const { wrong, splits } = priceProblems(data)
-  return data.prices.flatMap(p => {
+  const { wrong, wrongMarket, splits } = priceProblems(data), broken = p => splits.some(s => s.isin === p.isin && (s.held || p.date < s.date))
+  const own = data.prices.flatMap(p => {
     if (p.source !== SOURCE) return [{ ...p, currency: 'EUR', source: 'gebruiker' }]
     if (!data.symbols[p.isin]?.confirmed || wrong.has(p.isin)) return []
-    return splits.some(s => s.isin === p.isin && (s.held || p.date < s.date)) ? [] : [p]
+    return broken(p) ? [] : [p]
   })
+  const known = new Set(own.map(p => `${p.isin}|${p.date}`))
+  return [...own, ...(data.market?.prices ?? []).filter(p => !known.has(`${p.isin}|${p.date}`) && !wrongMarket.has(p.isin) && !broken(p)).map(p => ({ ...p, source: SOURCE }))]
 }
 
 export function fundNames(data) {
@@ -507,6 +514,12 @@ export function companyView(data, today, dataset = null) {
 }
 
 // ---- koersen ----
+export const marketOf = data => data.market ?? emptyMarket()
+/** Fondsen waarvoor het pakket een koers mag geven: wat je hebt en wat je als volgende wilt kopen. */
+export const marketFunds = (data, today) => [...new Set([...heldPositions(data, today).map(p => p.isin), ...data.funds.map(f => f.isin)])]
+/** Verwerkt een opgehaald pakket. Alleen de eigen fondsen worden bewaard. */
+export const applyPack = (data, file, today) => ({ ...data, market: { ...marketOf(data), day: today, at: file.at, prices: addMarket(marketOf(data).prices, select(file, marketFunds(data, today))) } })
+
 /** Wat er opgehaald moet worden: alle aangehouden DEGIRO-fondsen, en verkochte fondsen zolang hun historie ontbreekt. */
 export function quoteRequest(data, today) {
   const acts = activities(data).filter(a => a.date <= today)

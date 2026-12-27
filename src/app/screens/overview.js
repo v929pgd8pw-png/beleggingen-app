@@ -9,6 +9,7 @@ import { combinedOverview, reportedCards } from './accounts.js'
 import { yieldCards } from './yields.js'
 import { addAccountCard, firstFile } from './start.js'
 import { moneyAccounts } from '../bank.js'
+import { credit } from '../quotes.js'
 import { wealthSummary, wealthOffer, wealthChart } from './wealth.js'
 
 const UNKNOWN = 'nog niet bekend'
@@ -21,7 +22,8 @@ function fix(app, o) {
   if (o.current) return null
   return card(null,
     h('p', null, o.asOf && !o.stale ? `De laatst bekende waarde is van ${date(o.asOf)}.` : 'Vul de waarde van vandaag in, dan rekent de app je rendement uit.'),
-    button('Vul de waarde van vandaag in', () => app.go('update'), 'primary'))
+    button('Vul de waarde van vandaag in', () => app.go('update'), 'primary'),
+    !app.demo && !app.data.market?.auto && button('Koersen ophalen', () => app.go('quotes')))
 }
 
 const stat = (label, value, note) => h('div', { class: 'stat' }, h('dt', null, label), h('dd', null, value), note && h('p', { class: 'hint' }, note))
@@ -56,7 +58,8 @@ export function overviewScreen(app) {
           p.blocked ? 'Aantal onzeker door een melding in je bestand' : `${num(p.quantity)} stuks` + (p.price_date ? ` · koers ${app.money(p.last_price)} op ${date(p.price_date)}` : ''))),
         h('div', { class: 'right' }, h('strong', null, money(p.value)), p.share != null && h('p', { class: 'hint' }, pct(p.share))))))
         : h('p', null, 'Je hebt nu niets in bezit.'),
-      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import')))),
+      h('div', { class: 'row' }, button('Waarden bijwerken', () => app.go('update')), button('Bestanden inlezen', () => app.go('import'))),
+      credit(app)),
     addAccountCard(app),
     wealthOffer(app),
   ]

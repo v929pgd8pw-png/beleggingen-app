@@ -68,7 +68,7 @@ export function welcome(app) {
     h('h1', null, 'Je beleggingen in één overzicht'),
     h('p', null, 'Kies je bestanden van DEGIRO, Saxo of Auréus. Je ziet wat je hebt, wat het opleverde en wat je volgens jouw eigen verdeling als volgende koopt.'),
     h('p', { class: 'promise' }, 'Je bestanden blijven op dit apparaat. Niemand anders kan ze zien, ook de maker niet.'),
-    h('p', { class: 'hint' }, 'Alleen als je later zelf automatische koersen aanzet, vraagt de app koersen op bij koersdiensten (zonder aantallen of bedragen). Wie dit apparaat kan ontgrendelen, kan je gegevens bekijken. De hostingpartij ziet dat de pagina bezocht wordt, niet je gegevens.'),
+    h('p', { class: 'hint' }, 'Alleen als je later zelf koersen aanzet, haalt de app die op. Je aantallen en bedragen gaan nooit mee. Wie dit apparaat kan ontgrendelen, kan je gegevens bekijken. De hostingpartij ziet dat de pagina bezocht wordt, niet je gegevens.'),
     installHint(app),
     h('div', { class: 'row' },
       button('Kies je bestanden', () => app.go('import'), 'primary'),
@@ -126,7 +126,7 @@ async function keep(app, p) {
       ? 'Je browser bewaart je gegevens blijvend.'
       : 'Je browser mag de gegevens opruimen, bijvoorbeeld bij weinig ruimte. Maak daarom een back-up.'
   }
-  app.autoQuotes?.()
+  app.autoQuotes?.(true)
   app.ui.wanted = null
   if (!app.ui.pending.length) return app.go('overview')
   app.say('import', 'Bewaard. Controleer het volgende bestand.')

@@ -1,9 +1,12 @@
 /** Koersen: automatisch ophalen met een eigen sleutel. Zonder bewaarde sleutel wordt er niets opgevraagd. */
 import { h, card, button } from '../dom.js'
 import { date } from '../format.js'
+import { dayNumber } from '../../engine/positions.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { fundNames, quoteRequest, applyQuotes, setSymbol, priceProblems, degiroSources } from '../model.js'
+import { fundNames, quoteRequest, applyQuotes, setSymbol, priceProblems, degiroSources, applyPack, marketOf, marketFunds } from '../model.js'
 import { updatePrices } from '../../prices/update.js'
+import { fetchPack, STALE_DAYS } from '../../prices/pack.js'
+import { credit } from '../quotes.js'
 import { KEY_FORMAT, KEY_PAGE, SYMBOL } from '../../prices/alphavantage.js'
 
 const STATUS = { ok: 'Bijgewerkt', 'al-bijgewerkt': 'Al bijgewerkt', kiezen: 'Kies het fonds', 'niet-gevonden': 'Niet gevonden', fout: 'Niet gelukt', wacht: 'Wacht' }
@@ -35,6 +38,52 @@ export async function fetchQuotes(app, { auto = false } = {}) {
   }
   app.ui.fetching = null
   app.refresh()
+}
+
+/** Haalt het koerspakket op: hetzelfde bestand voor iedereen. Vanzelf hooguit een keer per dag, en opnieuw na een nieuw bestand (fresh). */
+export async function fetchMarket(app, { auto = false, fresh = false } = {}) {
+  if (app.demo || app.ui.market || !app.data.sources.length) return
+  const market = marketOf(app.data), today = app.today()
+  if (auto && (!market.auto || market.day === today && !fresh)) return
+  app.ui.market = true
+  app.refresh()
+  try {
+    const file = await fetchPack()
+    if (!app.demo) await app.quietly(d => applyPack(d, file, today))
+    delete app.ui.messages.market
+    app.announce('Koersen bijgewerkt.')
+  } catch (e) {
+    app.ui.messages.market = { text: e?.type === 'offline' ? 'Er is geen verbinding met de koersen. Je laatste koersen blijven staan.' : 'Koersen ophalen is niet gelukt. Je laatste koersen blijven staan.', bad: true }
+  }
+  app.ui.market = false
+  app.refresh()
+}
+
+async function switchMarket(app, on) {
+  if (await app.update(d => ({ ...d, market: { ...marketOf(d), auto: on } })) && on) await fetchMarket(app)
+}
+
+function marketCard(app, names) {
+  const market = marketOf(app.data), today = app.today(), funds = marketFunds(app.data, today), have = new Map(market.prices.map(p => [p.isin, p]))
+  const { wrongMarket } = priceProblems(app.data), missing = funds.filter(i => !have.has(i)), name = i => names.get(i) || i
+  return card('Dagkoersen van Europese beurzen',
+    h('p', null, 'De app haalt één bestand op met ruim 40.000 koersen, voor iedereen hetzelfde. Op dit apparaat zoekt hij daar je eigen fondsen in op. Zo ziet niemand welke fondsen je hebt, en je hebt geen sleutel nodig.'),
+    market.auto ? [
+      market.at && h('p', { id: 'market-found' }, `${funds.length - missing.length} van je ${funds.length} fondsen ${funds.length - missing.length === 1 ? 'heeft' : 'hebben'} een koers. Bestand van ${date(market.at)}.`),
+      market.at && dayNumber(today) - dayNumber(market.at) > STALE_DAYS && h('p', { class: 'msg bad' }, 'Dit bestand is al een tijd niet vernieuwd. Vul belangrijke koersen zelf in.'),
+      market.at && missing.length > 0 && h('details', { id: 'market-missing' }, h('summary', null, `Zonder koers (${missing.length})`),
+        h('ul', { class: 'facts' }, missing.map(i => h('li', null, name(i)))),
+        h('p', { class: 'hint' }, 'Beleggingsfondsen staan vaak niet op een beurs. Vul die koers zelf in bij Waarden bijwerken.'),
+        button('Waarden bijwerken', () => app.go('update'))),
+      wrongMarket.size > 0 && h('p', { class: 'msg bad' }, `Niet gebruikt, omdat de koers meer dan 40% afwijkt van je eigen aankoopprijs: ${[...wrongMarket].map(name).join(', ')}.`),
+      h('div', { class: 'row' },
+        button(app.ui.market ? 'Bezig…' : 'Nu ophalen', () => fetchMarket(app), '', { id: 'market-now', disabled: !!app.ui.market }),
+        button('Uitzetten', () => switchMarket(app, false), '', { id: 'market-off', 'aria-label': 'Dagkoersen uitzetten' })),
+      h('p', { class: 'hint' }, 'Vernieuwt elke dag als je de app opent. Een koers die je zelf invult, gaat op die dag voor.'),
+    ] : h('div', { class: 'row' }, button('Dagkoersen aanzetten', () => switchMarket(app, true), 'primary', { id: 'market-on' })),
+    message(app, 'market'),
+    h('p', { class: 'hint' }, 'GitHub levert het bestand en ziet je IP-adres, niet je fondsen, aantallen of bedragen.'),
+    credit(app))
 }
 
 async function saveKey(app) {
@@ -106,8 +155,9 @@ export function quotesScreen(app) {
   const running = app.ui.fetching
   return [
     ...head,
-    card('Automatisch koersen ophalen',
-      h('p', null, 'Met een eigen gratis sleutel haalt de app weekkoersen op, zodat je ze niet zelf hoeft in te vullen. Zonder sleutel vraagt de app niets op.'),
+    funds.length > 0 && marketCard(app, names),
+    card('Koersen van eerdere jaren',
+      h('p', null, 'Voor rendement over eerdere jaren zijn oude koersen nodig. Met een eigen gratis sleutel haalt de app weekkoersen op. Zonder sleutel vraagt dit onderdeel niets op.'),
       h('p', { class: 'hint' }, 'Wie ziet wat: Alpha Vantage ziet welke fondsen je opvraagt en je IP-adres. Twelve Data ziet de ISIN-codes. Frankfurter ziet alleen valuta\'s. Nooit je aantallen of bedragen; de maker van de app ziet niets.'),
       h('p', { class: 'hint' }, 'De gratis dienst is alleen voor persoonlijk, niet-commercieel gebruik: 25 verzoeken per dag.'),
       h('p', null, h('a', { class: 'lookup', href: KEY_PAGE, target: '_blank', rel: 'noopener noreferrer' }, 'Vraag een gratis sleutel aan ↗')),

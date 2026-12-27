@@ -2,7 +2,7 @@
 import { h, button, card } from '../dom.js'
 import { parseAmount, isDate, date, toInput } from '../format.js'
 import { field, form, submit, message, draft, forget } from '../ui.js'
-import { quoteLink, quoteHelp } from '../quotes.js'
+import { credit, quoteLink, quoteHelp } from '../quotes.js'
 import { putTotal, removeTotal, putPrice, heldPositions, latestPrice, degiroSources, aureusSources } from '../model.js'
 
 const account = app => {
@@ -88,6 +88,7 @@ export function updateScreen(app) {
         }),
         submit('Koersen bewaren'))
         : h('p', null, 'Je hebt nu niets in bezit.'),
+      credit(app),
       message(app, 'price')),
     app.data.totals.length > 0 && card('Eerder ingevulde waarden',
       h('p', { class: 'hint' }, 'Een ingevulde totale waarde gaat voor op de koersen van die dag.'),
